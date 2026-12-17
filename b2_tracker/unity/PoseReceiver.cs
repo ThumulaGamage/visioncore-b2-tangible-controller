@@ -22,6 +22,13 @@ public class PoseReceiver : MonoBehaviour
     [Tooltip("Hide the object when tracking is lost")]
     public bool hideWhenLost = true;
 
+    const float MaxPoseAge = 0.5f;                    // seconds without a message before tracking counts as lost
+    bool lastValid;
+    float lastPoseTime;
+
+    /// <summary>True while the tracker reports a valid pose and is still sending.</summary>
+    public bool IsTracking => lastValid && Time.unscaledTime - lastPoseTime < MaxPoseAge;
+
     UdpClient client;
     Thread thread;
     volatile bool running;
@@ -64,6 +71,8 @@ public class PoseReceiver : MonoBehaviour
         if (p.Length < 8) return;
         var c = CultureInfo.InvariantCulture;
         bool valid = p[0].Trim() == "1";
+        lastValid = valid;
+        lastPoseTime = Time.unscaledTime;
         SetVisible(valid || !hideWhenLost);
         if (!valid) return;
 
@@ -78,7 +87,7 @@ public class PoseReceiver : MonoBehaviour
 
     void SetVisible(bool visible)
     {
-        foreach (var r in target.GetComponentsInChildren<Renderer>()) r.enabled = visible;
+        foreach (var r in target.GetComponentsInChildren<Renderer>()) if (r.transform != target) r.enabled = visible;
     }
 
     void OnDestroy()
