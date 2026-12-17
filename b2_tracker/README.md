@@ -1,0 +1,75 @@
+# B2 Tangible Controller – Team VisionCore (CO4204)
+
+A webcam tracks a real box with ArUco markers on its faces. Python computes the box's 3-D position and
+orientation and sends it to Unity, where a virtual object follows the box inside the Oculus Rift.
+
+```
+webcam -> detect markers -> one solvePnP on all visible markers (box model) -> reject outliers
+       -> One Euro filter -> hold pose during short occlusions -> UDP -> Unity (PoseReceiver.cs)
+```
+
+## Install
+```
+pip install -r requirements.txt
+```
+Tested with Python 3.11+, OpenCV 4.8+/5.0, NumPy, Pillow. (Write the exact versions you use here for the report.)
+
+## Run, in this order
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `python make_markers.py` | Makes `print/chessboard_A4.pdf` and `print/markers_A4.pdf`. Print both at **100%**. |
+| 2 | – | Measure a chessboard square (calipers) and a marker's black square; put both into `config.json`. Glue one marker on each face of the box, flat. |
+| 3 | `python calibrate.py` | SPACE captures a chessboard view (take 15–25), C calibrates. Saves `calibration.npz`. Aim for RMS < 0.5 px. |
+| 4 | `python build_box_model.py` | Turn the box slowly so every face is seen together with a neighbour. S saves `box_model.json`. |
+| 5 | `python track_box.py` | Tracks the box and sends the pose to Unity on UDP port 5065. Q quits. |
+
+Comparison and testing options for `track_box.py`:
+`--log run01.csv` (save every frame), `--single` (best single marker only), `--no-filter` (no smoothing),
+`--camera video.avi --headless` (process a recorded video).
+
+## Unity side (`unity/`)
+`PoseReceiver.cs` receives the pose and moves the target object. `test_sender.py` sends fake poses to test Unity
+without a camera. Scene setup: an empty `WebcamFrame` (where the webcam is in VR) with the tracked object as
+its child; a `PoseReceiver` object with the script and its Target set to the tracked object.
+
+UDP message, OpenCV camera frame (x right, y down, z forward), metres: `valid,x,y,z,qx,qy,qz,qw`.
+Unity flips the y axis (position y, and quaternion x and z).
+
+## Files
+| File | Purpose |
+|---|---|
+| `config.json` | Camera, sizes, dictionary, UDP port, thresholds, filter settings |
+| `common.py` | Shared helpers: camera, detector, marker geometry, rotation maths |
+| `make_markers.py` | Printable chessboard and markers |
+| `calibrate.py` | Camera calibration (live or `--images folder`) |
+| `build_box_model.py` | Learns each marker's position on the box: pairwise poses, then corner triangulation from all views, scaled to the known marker size |
+| `track_box.py` | The tracker |
+| `tests/synthetic_test.py` | Self-test with a rendered cube of known pose (no camera) |
+| `tests/make_test_media.py` | Makes test chessboard images and a box video |
+
+## Self-test without a camera
+```
+python tests/synthetic_test.py
+```
+Results on our development run (rendered 8 cm cube, 6 cm markers, 0.45–0.8 m away):
+
+| Check | Result |
+|---|---|
+| Tracking, ideal box model, 150 random poses | 0 failures, median error 1.7 mm and 0.3° |
+| Box model learned from images | max corner-distance error 0.8 mm |
+| Tracking with the learned model | 0 failures, median error 3.5 mm and 0.3° |
+| Jitter, still box, fused vs single marker | 0.09 mm vs 0.20 mm |
+| Only one marker visible | 32 of 40 poses within 1 cm |
+
+These are synthetic results; real camera results must come from your own ten test runs.
+
+## Parameters and why
+| Parameter | Value | Reason |
+|---|---|---|
+| `max_reproj_error_px` | 4.0 | A correct pose fits within 1–2 px; above 4 px a marker is likely misdetected and is dropped |
+| `hold_time_s` | 0.5 | Long enough to bridge a hand passing over the box, short enough that a lost box does not freeze in VR |
+| `filter_min_cutoff`, `filter_beta` | 1.0, 0.05 | Starting values; tune by holding still (lower cutoff = less jitter) and moving fast (higher beta = less lag) |
+
+## Credits
+Uses OpenCV (ArUco, solvePnP, calibrateCamera). One Euro filter: Casiez, Roussel and Vogel, CHI 2012.
+Code written by Team VisionCore with help from an AI assistant (Claude); every member must understand and be able to explain their part.
