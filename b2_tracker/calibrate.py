@@ -79,11 +79,15 @@ def main():
                         (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0) if found else (0, 0, 255), 2)
             cv2.imshow("Calibration", vis)
             k = cv2.waitKey(1) & 0xFF
-            if k == ord(" ") and found:
-                ok2, corners = find_corners(gray, pattern)
-                if ok2:
-                    obj_pts.append(objp); img_pts.append(corners)
-                    print(f"captured view {len(obj_pts)}")
+            if k == ord(" "):
+                if not found:
+                    print(f"No chessboard detected. Show all {pattern[0]} x {pattern[1]} inner corners and wait for green text.", flush=True)
+                    continue
+                # Refine the preview detection without searching the same frame again.
+                corners = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), CRITERIA)
+                obj_pts.append(objp)
+                img_pts.append(corners)
+                print(f"captured view {len(obj_pts)}", flush=True)
             elif k == ord("c"):
                 break
             elif k in (ord("q"), 27):

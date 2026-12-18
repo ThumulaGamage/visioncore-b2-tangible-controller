@@ -141,7 +141,8 @@ def main():
     args = ap.parse_args()
     cfg = load_config()
     K, dist = load_calibration()
-    detector, _ = make_detector(cfg)
+    detector, dictionary = make_detector(cfg)
+    dictionary_ids = range(dictionary.bytesList.shape[0])
     size_m = cfg["marker_size_mm"] / 1000.0
     ids = set(cfg["marker_ids"])
     cap = open_camera(cfg, args.camera)
@@ -154,20 +155,33 @@ def main():
         if not ok:
             break
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        found = detect(detector, gray, ids)
+        decoded = detect(detector, gray, dictionary_ids)
+        found = {mid: pts for mid, pts in decoded.items() if mid in ids}
         poses = marker_poses(found, K, dist, size_m)
         if len(poses) >= 2:
             add_sample(pairs, poses)
             observations.append({m: found[m] for m in poses})
             frames += 1
-        for mid, img in found.items():
-            cv2.polylines(frame, [img.astype(np.int32)], True, (0, 255, 0) if mid in poses else (0, 0, 255), 2)
+        for mid, img in decoded.items():
+            color = (0, 255, 0) if mid in poses else (0, 0, 255) if mid in ids else (0, 165, 255)
+            cv2.polylines(frame, [img.astype(np.int32)], True, color, 2)
             cv2.putText(frame, str(mid), tuple(img[0].astype(int)), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 0, 0), 2)
         seen = sorted({a for a, _ in pairs})
         cv2.putText(frame, f"frames with 2+ markers: {frames}   markers linked: {seen}   S save  Q quit",
                     (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
         if args.headless:
             continue
+        if not decoded:
+            status = f"No {cfg['aruco_dictionary']} marker detected - show full marker with white margin"
+        elif not found:
+            status = f"Unexpected IDs {sorted(decoded)} - expected {sorted(ids)}"
+        elif not poses:
+            status = "Marker detected, pose rejected - hold steady and check focus"
+        elif len(poses) == 1:
+            status = "One marker ready - show two adjacent faces together"
+        else:
+            status = f"Recording IDs {sorted(poses)} - rotate slowly"
+        cv2.putText(frame, status, (10, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
         cv2.imshow("Build box model", frame)
         k = cv2.waitKey(1) & 0xFF
         if k == ord("s"):

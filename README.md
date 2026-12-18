@@ -54,7 +54,7 @@ with no visible drift.
 | Stage | Method |
 |---|---|
 | Camera calibration | Chessboard, `cv2.calibrateCamera`, target RMS error below 0.5 px |
-| Marker detection | ArUco `DICT_4X4_50` with sub-pixel corner refinement |
+| Marker detection | ArUco `DICT_6X6_250` with sub-pixel corner refinement |
 | Box model | Pairwise marker poses (IPPE), then corner triangulation from all views, scaled to the printed marker size |
 | Pose estimation | One `solvePnP` on the corners of all visible markers, previous pose as the starting guess |
 | Outlier rejection | Drop the marker with the highest reprojection error above 4 px, then solve again |
