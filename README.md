@@ -19,7 +19,7 @@ with no visible drift.
 ## Repository layout
 | Folder | Contents |
 |---|---|
-| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`) |
+| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`, `HeldObjects.cs`, `AlignmentCalibrator.cs`) |
 | `Packages/`, `ProjectSettings/` | Unity package list and project settings (OpenXR, Oculus Touch profile) |
 | `b2_tracker/` | Python tracker: calibration, box model, tracking, printable markers, self-tests (see its README) |
 
@@ -78,7 +78,7 @@ Real-camera results and the ten test runs will be added after testing in the lab
 - [x] Unity VR project (OpenXR, Oculus Touch, XR rig, device simulator)
 - [x] Unity receives the pose and moves the virtual sword (tested with the fake tracker)
 - [x] Python tracker written and self-tested
-- [ ] Smooth fade, status panel, object switcher, ghost box
+- [x] Sword, torch and clipboard models, object switcher (1/2/3, Tab, controller A), smooth fade, status panel, ghost box (G) - in `HeldObjects.cs`, still to test in the headset
 - [ ] Camera-to-VR alignment tool
 - [ ] Real webcam tracking with the printed marker box
 - [ ] Ten test runs, failure analysis, video and report

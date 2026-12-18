@@ -19,15 +19,23 @@ public class PoseReceiver : MonoBehaviour
     [Tooltip("The object to move (e.g. TrackedBox). Make it a child of the WebcamFrame object.")]
     public Transform target;
 
-    [Tooltip("Hide the object when tracking is lost")]
+    [Tooltip("Hide the object at once when tracking is lost. Turn off when HeldObjects fades it instead.")]
     public bool hideWhenLost = true;
 
     const float MaxPoseAge = 0.5f;                    // seconds without a message before tracking counts as lost
     bool lastValid;
     float lastPoseTime;
+    int receivedCount;                                // messages since the last rate update (receive thread)
+    float rateStart;
 
     /// <summary>True while the tracker reports a valid pose and is still sending.</summary>
     public bool IsTracking => lastValid && Time.unscaledTime - lastPoseTime < MaxPoseAge;
+
+    /// <summary>True once any message has arrived from the tracker.</summary>
+    public bool HasReceivedPose { get; private set; }
+
+    /// <summary>Messages received in the last second.</summary>
+    public int PosesPerSecond { get; private set; }
 
     UdpClient client;
     Thread thread;
@@ -55,6 +63,7 @@ public class PoseReceiver : MonoBehaviour
             {
                 byte[] data = client.Receive(ref from);
                 lock (lockObj) latest = Encoding.ASCII.GetString(data);
+                Interlocked.Increment(ref receivedCount);
             }
             catch (SocketException) { }
             catch (ObjectDisposedException) { break; }
@@ -63,6 +72,13 @@ public class PoseReceiver : MonoBehaviour
 
     void Update()
     {
+        float elapsed = Time.unscaledTime - rateStart;
+        if (elapsed >= 1f)
+        {
+            PosesPerSecond = Mathf.RoundToInt(Interlocked.Exchange(ref receivedCount, 0) / elapsed);
+            rateStart = Time.unscaledTime;
+        }
+
         string msg;
         lock (lockObj) { msg = latest; latest = null; }
         if (msg == null) return;                      // no new pose this frame
@@ -73,7 +89,8 @@ public class PoseReceiver : MonoBehaviour
         bool valid = p[0].Trim() == "1";
         lastValid = valid;
         lastPoseTime = Time.unscaledTime;
-        SetVisible(valid || !hideWhenLost);
+        HasReceivedPose = true;
+        if (hideWhenLost) SetVisible(valid);
         if (!valid) return;
 
         float x = float.Parse(p[1], c), y = float.Parse(p[2], c), z = float.Parse(p[3], c);
