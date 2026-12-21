@@ -481,7 +481,7 @@ public class KingdomScene : MonoBehaviour
         DynamicGI.UpdateEnvironment();
 
         AlignmentCalibrator alignment = FindAnyObjectByType<AlignmentCalibrator>();
-        if (alignment != null) alignment.MoveStart(position, turn);
+        if (alignment != null) alignment.MoveStart(position, turn, cam.transform.position + turn * new Vector3(0.16f, -0.32f, 0.45f));
         KingdomUI board = FindAnyObjectByType<KingdomUI>();
         if (board != null) board.PlaceAgain();
     }
