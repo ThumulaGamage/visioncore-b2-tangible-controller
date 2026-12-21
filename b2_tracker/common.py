@@ -2,6 +2,7 @@
 import json
 import os
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -46,6 +47,27 @@ def open_camera(cfg, source=None):
     return cap
 
 
+def set_exposure(cap, cfg):
+    """Short exposure for moving markers. Automatic exposure took 31 ms per picture indoors, which smears a moving
+    marker until it is not recognised, and makes every pose later. A higher gain gives the brightness back."""
+    shortest = cfg.get("camera_exposure")               # power of 2 seconds: -8 = 1/256 s. null = automatic
+    if shortest is None:
+        return
+    cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)            # manual (DirectShow)
+    cap.set(cv2.CAP_PROP_GAIN, 255)
+    for exposure in range(int(shortest), -4):
+        cap.set(cv2.CAP_PROP_EXPOSURE, exposure)
+        frame = None
+        for _ in range(8):                               # the camera needs a few pictures to change
+            ok, new = cap.read()
+            frame = new if ok else frame
+        brightness = 0 if frame is None else frame.mean()
+        if brightness >= 65:
+            break
+    print(f"Exposure 1/{2 ** -exposure} s, brightness {brightness:.0f}" +
+          ("" if exposure <= -7 else "  -> dark room: more light gives smoother tracking"))
+
+
 class LatestFrame:
     """Reads a live camera on its own thread and keeps only the newest frame.
 
@@ -55,6 +77,7 @@ class LatestFrame:
     def __init__(self, cap, timeout=5.0):
         self.cap, self.timeout = cap, timeout
         self.frame, self.ended, self.running = None, False, True
+        self.time = self._stamp = time.time()     # time: when the frame returned by read() arrived
         self.cond = threading.Condition()
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
@@ -62,9 +85,10 @@ class LatestFrame:
     def _loop(self):
         while self.running:
             ok, frame = self.cap.read()
+            stamp = time.time()
             with self.cond:
                 if ok:
-                    self.frame = frame
+                    self.frame, self._stamp = frame, stamp
                 else:
                     self.ended = True
                 self.cond.notify()
@@ -75,12 +99,13 @@ class LatestFrame:
         """Wait for a frame that has not been returned yet. (False, None) if the camera stops."""
         with self.cond:
             self.cond.wait_for(lambda: self.frame is not None or self.ended, self.timeout)
-            frame, self.frame = self.frame, None
+            frame, self.frame, self.time = self.frame, None, self._stamp
         return frame is not None, frame
 
     def release(self):
         self.running = False
         self.thread.join(timeout=2)
+        self.cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.75)   # automatic again for other programs
         self.cap.release()
 
 

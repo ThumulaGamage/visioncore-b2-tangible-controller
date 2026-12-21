@@ -5,7 +5,7 @@ orientation and sends it to Unity, where a virtual object follows the box inside
 
 ```
 webcam -> detect markers -> one solvePnP on all visible markers (box model) -> reject outliers
-       -> One Euro filter -> hold pose during short occlusions -> UDP -> Unity (PoseReceiver.cs)
+       -> motion filter + velocity -> hold pose during short occlusions -> UDP -> Unity (PoseReceiver.cs)
 ```
 
 ## Install
@@ -35,7 +35,7 @@ Comparison and testing options for `track_box.py`:
 without a camera. Scene setup: an empty `WebcamFrame` (where the webcam is in VR) with the tracked object as
 its child; a `PoseReceiver` object with the script and its Target set to the tracked object.
 
-UDP message, OpenCV camera frame (x right, y down, z forward), metres: `valid,x,y,z,qx,qy,qz,qw`.
+UDP message, OpenCV camera frame (x right, y down, z forward), metres: `valid,x,y,z,qx,qy,qz,qw,age,vx,vy,vz,wx,wy,wz` (`age` = seconds since the picture was taken, `v` = velocity in m/s, `w` = turning speed as a rotation vector in rad/s; Unity uses these to predict).
 Unity flips the y axis (position y, and quaternion x and z).
 
 ## Files
@@ -72,8 +72,11 @@ These are synthetic results; real camera results must come from your own ten tes
 |---|---|---|
 | `max_reproj_error_px` | 4.0 | A correct pose fits within 1–2 px; above 4 px a marker is likely misdetected and is dropped |
 | `hold_time_s` | 0.5 | Long enough to bridge a hand passing over the box, short enough that a lost box does not freeze in VR |
-| `filter_min_cutoff`, `filter_beta` | 1.0, 5.0 | Starting values; tune by holding still (lower cutoff = less jitter) and moving fast (higher beta = less lag) |
+| `filter_min_cutoff` | 0.7 | Lower = calmer when the box is held still |
+| `filter_beta`, `filter_beta_rotation` | 20, 4 | Higher = less lag when moving, but more jitter |
+| `camera_exposure` | -8 | Shortest exposure, as a power of 2 (-8 = 1/256 s). Longer is used if the room is too dark. `null` = automatic |
+| `camera_delay_ms` | 35 | Exposure and transfer time of the camera. An estimate, not measured |
 
 ## Credits
-Uses OpenCV (ArUco, solvePnP, calibrateCamera). One Euro filter: Casiez, Roussel and Vogel, CHI 2012.
+Uses OpenCV (ArUco, solvePnP, calibrateCamera). The speed-dependent cut-off of the filter follows the One Euro filter: Casiez, Roussel and Vogel, CHI 2012.
 Code written by Team VisionCore with help from an AI assistant (Claude); every member must understand and be able to explain their part.

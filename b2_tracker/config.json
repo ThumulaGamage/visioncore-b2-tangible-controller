@@ -11,6 +11,9 @@
   "udp_port": 5065,
   "max_reproj_error_px": 4.0,
   "hold_time_s": 0.5,
-  "filter_min_cutoff": 1.0,
-  "filter_beta": 5.0
+  "filter_min_cutoff": 0.7,
+  "filter_beta": 20.0,
+  "filter_beta_rotation": 4.0,
+  "camera_exposure": -8,
+  "camera_delay_ms": 35
 }

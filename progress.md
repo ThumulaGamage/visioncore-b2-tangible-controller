@@ -8,7 +8,7 @@ The main code is written. The current stage is real-camera testing, and it is bl
 ## Data flow
 ```
 Real box -> webcam -> marker detection -> solvePnP on all visible markers -> outlier rejection
-         -> One Euro filter -> hold pose when hidden -> UDP (port 5065) -> Unity -> Oculus Rift
+         -> motion filter with velocity -> hold pose when hidden -> UDP (port 5065) -> Unity -> Oculus Rift
 ```
 
 ## Implemented parts
@@ -20,7 +20,7 @@ Real box -> webcam -> marker detection -> solvePnP on all visible markers -> out
 | Camera calibration | `calibrate.py` | Chessboard calibration, live or from images |
 | Box model builder | `build_box_model.py` | Learns where each marker sits on the box |
 | Tracking | `track_box.py` | One pose from all visible markers; drops markers with more than 4 px error |
-| Smoothing | `track_box.py` | One Euro filter on position and rotation |
+| Smoothing | `track_box.py` | Alpha-beta filter on position and rotation, cut-off rises with speed; velocities are sent to Unity for prediction |
 | Occlusion handling | `track_box.py` | Holds the last pose for 0.5 s, then reports lost |
 | Test options | `track_box.py` | CSV logging, single-marker comparison, no-filter comparison, recorded video input |
 | Self-test | `tests/synthetic_test.py` | Checks tracking on a rendered cube, no camera needed |
