@@ -10,7 +10,7 @@ The user feels the real object's weight while seeing the virtual one.
 ```
 Real box -> Webcam -> Python / OpenCV                                   -> UDP -> Unity / OpenXR -> Oculus Rift
                       detect markers -> one solvePnP on all markers
-                      -> reject outliers -> One Euro filter -> hold pose when hidden
+                      -> reject outliers -> motion filter + velocity -> hold pose when hidden
 ```
 
 **It works when** a user can pick up the box, rotate it and set it down, and the virtual object stays attached
@@ -58,7 +58,7 @@ with no visible drift.
 | Box model | Pairwise marker poses (IPPE), then corner triangulation from all views, scaled to the printed marker size |
 | Pose estimation | One `solvePnP` on the corners of all visible markers, previous pose as the starting guess |
 | Outlier rejection | Drop the marker with the highest reprojection error above 4 px, then solve again |
-| Smoothing | One Euro filter on position and quaternion |
+| Smoothing | Alpha-beta filter on position and rotation, with a cut-off that rises with speed (idea from the One Euro filter); Unity predicts from its velocities |
 | Occlusion | Hold the last pose for up to 0.5 s, then report tracking lost |
 | Unity | UDP receiver; converts OpenCV axes (y down) to Unity axes (y up); hides the object when tracking is lost |
 | Camera-to-VR alignment | Least-squares rigid fit (Horn's quaternion method) between box positions and Rift controller positions |

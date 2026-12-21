@@ -32,7 +32,8 @@ public class KingdomUI : MonoBehaviour
     readonly TextMeshProUGUI[] lines = new TextMeshProUGUI[3];
     readonly List<Object> owned = new List<Object>();
     Sprite rounded, circle;
-    float nextRefresh, placeAt;
+    float nextRefresh, placeAt, countFrom;
+    int frames, framesPerSecond;
     bool shown;
 
     void Start()
@@ -61,6 +62,13 @@ public class KingdomUI : MonoBehaviour
 
     void Update()
     {
+        frames++;
+        if (Time.unscaledTime - countFrom >= 1f)
+        {
+            framesPerSecond = Mathf.RoundToInt(frames / (Time.unscaledTime - countFrom));
+            frames = 0;
+            countFrom = Time.unscaledTime;
+        }
         if (Time.unscaledTime < placeAt) return;
         if (held.showStatus != shown)
         {
@@ -94,7 +102,7 @@ public class KingdomUI : MonoBehaviour
         bool tracking = receiver != null && receiver.IsTracking;
         if (receiver == null) Line(0, Bad, "No PoseReceiver in the scene");
         else if (!receiver.HasReceivedPose) Line(0, Wait, "Waiting for the tracker");
-        else if (tracking) Line(0, Good, $"Box tracked, {receiver.PosesPerSecond} poses per second");
+        else if (tracking) Line(0, Good, $"Box tracked: camera {receiver.PosesPerSecond}, headset {framesPerSecond} per second");
         else Line(0, Bad, "Box lost: show its markers to the camera");
 
         if (!tracking) Line(1, Wait, "Hand: waiting for the box");
