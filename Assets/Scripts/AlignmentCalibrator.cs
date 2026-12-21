@@ -54,6 +54,12 @@ public class AlignmentCalibrator : MonoBehaviour
     [Tooltip("True while pairs are being collected. Starts on if there is no saved alignment.")]
     public bool calibrating;
 
+    /// <summary>Pairs recorded since calibration started.</summary>
+    public int PairCount => boxPoints.Count;
+
+    /// <summary>RMS error of the alignment in use, in millimetres. 0 = none yet.</summary>
+    public float RmsErrorMm { get; private set; }
+
     [Serializable]
     class SavedAlignment
     {
@@ -121,6 +127,7 @@ public class AlignmentCalibrator : MonoBehaviour
         controllerPoints.Clear();
         webcamFrame.SetPositionAndRotation(startPosition, startRotation);
         calibrating = true;
+        RmsErrorMm = 0f;
         Debug.Log("Alignment: calibrating. Hold the right controller to the box and pull the trigger (or C) at 6-10 places. " +
                   "Enter = finish, R = start again. A saved alignment is kept until a new one replaces it.");
     }
@@ -169,6 +176,7 @@ public class AlignmentCalibrator : MonoBehaviour
             report.Append($"\n  pair {i + 1}: {errorMm:F2} mm");
         }
         float rmsMm = (float)Math.Sqrt(sumSquares / boxPoints.Count);
+        RmsErrorMm = rmsMm;
         Debug.Log($"Alignment: RMS error {rmsMm:F2} mm over {boxPoints.Count} pairs{report}");
         Save(translation, rotation, rmsMm);
     }
@@ -305,6 +313,7 @@ public class AlignmentCalibrator : MonoBehaviour
             if (data == null || data.pairCount < MinPairs) throw new ArgumentException("no alignment in the file");
             webcamFrame.SetPositionAndRotation(data.position, data.rotation.normalized);
             calibrating = false;
+            RmsErrorMm = data.rmsErrorMm;
             Debug.Log($"Alignment: loaded {FilePath} (RMS {data.rmsErrorMm:F2} mm, {data.pairCount} pairs). Press R to calibrate again.");
             return true;
         }

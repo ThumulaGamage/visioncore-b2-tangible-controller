@@ -19,7 +19,7 @@ with no visible drift.
 ## Repository layout
 | Folder | Contents |
 |---|---|
-| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`, `HeldObjects.cs`, `AlignmentCalibrator.cs`) |
+| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`, `HeldObjects.cs`, `AlignmentCalibrator.cs`, `KingdomScene.cs`, `GripHand.cs`, `KingdomUI.cs`), hand models in `Resources/Hands/` |
 | `Packages/`, `ProjectSettings/` | Unity package list and project settings (OpenXR, Oculus Touch profile) |
 | `b2_tracker/` | Python tracker: calibration, box model, tracking, printable markers, self-tests (see its README) |
 
@@ -61,7 +61,8 @@ with no visible drift.
 | Smoothing | One Euro filter on position and quaternion |
 | Occlusion | Hold the last pose for up to 0.5 s, then report tracking lost |
 | Unity | UDP receiver; converts OpenCV axes (y down) to Unity axes (y up); hides the object when tracking is lost |
-| Camera-to-VR alignment | Planned: Kabsch fit between box positions and Rift controller positions |
+| Camera-to-VR alignment | Least-squares rigid fit (Horn's quaternion method) between box positions and Rift controller positions |
+| Hand | Not tracked: shown closed around the object while the box moves, and removed when the box has been still for 2 s |
 
 ## Results so far
 Synthetic self-test (`python b2_tracker/tests/synthetic_test.py`, rendered 8 cm cube with 6 cm markers):
@@ -79,7 +80,8 @@ Real-camera results and the ten test runs will be added after testing in the lab
 - [x] Unity receives the pose and moves the virtual sword (tested with the fake tracker)
 - [x] Python tracker written and self-tested
 - [x] Sword, torch and clipboard models, object switcher (1/2/3, Tab, controller A), smooth fade, status panel, ghost box (G) - in `HeldObjects.cs`, still to test in the headset
-- [ ] Camera-to-VR alignment tool
+- [x] Kingdom scene, gripping hand and in-headset notice board (built from code when Play is pressed) - still to test in the headset
+- [x] Camera-to-VR alignment tool (`AlignmentCalibrator.cs`) - still to test in the headset
 - [ ] Real webcam tracking with the printed marker box
 - [ ] Ten test runs, failure analysis, video and report
 
@@ -94,5 +96,6 @@ Real-camera results and the ten test runs will be added after testing in the lab
 ## Credits
 - [OpenCV](https://opencv.org/): ArUco detection, `solvePnP`, `calibrateCamera`
 - [Unity XR Interaction Toolkit](https://docs.unity3d.com/Packages/com.unity.xr.interaction.toolkit@latest) and OpenXR plugin
+- Hand models: Unity XR Hands package sample
 - One Euro filter: G. Casiez, N. Roussel and D. Vogel, "1€ Filter", CHI 2012
 - Code written by Team VisionCore with help from an AI assistant (Claude). Each member can explain their own part.

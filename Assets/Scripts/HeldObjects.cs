@@ -8,7 +8,7 @@
 //
 // When tracking is lost the object fades out over fadeTime and fades back in when it returns,
 // instead of popping. All sizes are in metres. The grip is at the centre of the box, and the object
-// points along the box's +Y axis; use Grip Offset / Grip Rotation to change that after real testing.
+// points along the box's +Y axis (towards marker 0, see orient_model in build_box_model.py); use Grip Offset / Grip Rotation to change that after real testing.
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -38,11 +38,20 @@ public class HeldObjects : MonoBehaviour
 
     [Header("Ghost box")]
     public bool showGhostBox;
-    [Tooltip("Edge length of the real box, metres")]
-    public float boxSize = 0.08f;
+    [Tooltip("Real box in millimetres: X = width of marker 3's side, Y = length, Z = depth. Measure your box.")]
+    public Vector3 boxSizeMm = new Vector3(102f, 320f, 66f);
 
     [Header("Status panel (desktop window only, not in the headset)")]
     public bool showStatus = true;
+
+    /// <summary>Where the object is held (its handle runs along this transform's Y axis).</summary>
+    public Transform Grip => grip;
+
+    /// <summary>How visible the object is now: 1 = solid, 0 = faded out.</summary>
+    public float Alpha => alpha;
+
+    /// <summary>Set by KingdomUI, which shows the status inside the headset instead.</summary>
+    [System.NonSerialized] public bool replaceStatusPanel;
 
     const string RootName = "Held objects (generated)";
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -148,7 +157,7 @@ public class HeldObjects : MonoBehaviour
 
     void OnGUI()
     {
-        if (!Application.isPlaying || !showStatus) return;
+        if (!Application.isPlaying || !showStatus || replaceStatusPanel) return;
 
         string state;
         Color colour;
@@ -176,7 +185,7 @@ public class HeldObjects : MonoBehaviour
         if (grip.localPosition != gripOffset) grip.localPosition = gripOffset;
         Quaternion rotation = Quaternion.Euler(gripRotation);
         if (grip.localRotation != rotation) grip.localRotation = rotation;
-        Vector3 ghostScale = Vector3.one * Mathf.Max(boxSize, 0.001f);
+        Vector3 ghostScale = Vector3.Max(boxSizeMm, Vector3.one) * 0.001f;
         if (ghost.transform.localScale != ghostScale) ghost.transform.localScale = ghostScale;
     }
 
@@ -217,7 +226,7 @@ public class HeldObjects : MonoBehaviour
     }
 
     // Switches a URP Lit / Unlit material between opaque and alpha-blended, as its inspector would.
-    static void SetTransparent(Material mat, bool on)
+    internal static void SetTransparent(Material mat, bool on)
     {
         mat.SetFloat("_Surface", on ? 1f : 0f);
         mat.SetFloat("_Blend", 0f);
@@ -270,7 +279,7 @@ public class HeldObjects : MonoBehaviour
         items[(int)Item.Clipboard] = BuildClipboard(NewChild("Clipboard", grip));
 
         Material ghostMat = NewMat("Ghost box", new Color(0.3f, 0.85f, 1f, 0.25f), 0f, 0.5f, alwaysTransparent: true);
-        ghost = Part(PrimitiveType.Cube, "Ghost box", root, Vector3.zero, Vector3.one * boxSize, ghostMat);
+        ghost = Part(PrimitiveType.Cube, "Ghost box", root, Vector3.zero, boxSizeMm * 0.001f, ghostMat);
         ghost.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
 
         alpha = TargetAlpha();
@@ -528,7 +537,7 @@ public class HeldObjects : MonoBehaviour
     }
 
     // Round cone section along +Y from 0 to height, radius r0 at the bottom and r1 at the top, with smooth sides.
-    static Mesh FrustumMesh(float r0, float r1, float height, int segments)
+    internal static Mesh FrustumMesh(float r0, float r1, float height, int segments)
     {
         var v = new List<Vector3>();
         var normals = new List<Vector3>();

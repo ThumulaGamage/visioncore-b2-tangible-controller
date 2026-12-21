@@ -21,7 +21,7 @@ import time
 import cv2
 import numpy as np
 
-from common import (detect, load_box_model, load_calibration, load_config, make_detector,
+from common import (LatestFrame, detect, load_box_model, load_calibration, load_config, make_detector,
                     marker_object_points, open_camera, quat_to_rot, rot_to_quat, to_matrix)
 
 
@@ -117,6 +117,7 @@ class BoxTracker:
             ok, rvec, tvec = cv2.solvePnP(obj, img, self.K, self.dist, guess[0].copy(), guess[1].copy(),
                                           useExtrinsicGuess=True, flags=cv2.SOLVEPNP_ITERATIVE)
             if not ok:
+                self.prev = None
                 return False, None, None, [], rejected, None
             errs = reproj_errors(ids, obj, img, rvec, tvec, self.K, self.dist)
             worst = max(errs, key=errs.get)
@@ -124,12 +125,13 @@ class BoxTracker:
                 rms = float(np.sqrt(np.mean(np.square(list(errs.values())))))
                 self.prev = (rvec, tvec)
                 return True, rvec, tvec, ids, rejected, rms
-            if len(ids) == 1:                 # nothing left to drop: try again from scratch next frame
+            if self.prev is not None:         # the old pose may be a bad start: retry before blaming a marker
                 self.prev = None
+                continue
+            if len(ids) == 1:                 # nothing left to drop: try again from scratch next frame
                 return False, None, None, [], rejected + ids, None
-            ids.remove(worst)
+            ids.remove(worst)                 # the next round starts from a fresh guess
             rejected.append(worst)
-            self.prev = None                  # re-initialise with the remaining markers
         return False, None, None, [], rejected, None
 
 
@@ -166,6 +168,8 @@ def main():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     addr = (cfg["udp_host"], cfg["udp_port"])
     cap = open_camera(cfg, args.camera)
+    if args.camera is None or args.camera.isdigit():
+        cap = LatestFrame(cap)                              # live camera only: a video file needs every frame
 
     logf = open(args.log, "w", newline="") if args.log else None
     log = csv.writer(logf) if logf else None
@@ -206,6 +210,7 @@ def main():
             else:
                 valid, state = 0, "LOST"
                 f_pos.reset(); f_rot.reset(); q_prev = None; last_pose = None
+                tracker.prev = None                         # the box may come back anywhere
 
             if last_pose is not None and valid:
                 p, q = last_pose
