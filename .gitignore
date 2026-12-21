@@ -52,3 +52,6 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Recordings from track_box.py --record (large, and people are visible in them)
+*.avi

@@ -116,6 +116,9 @@ public class KingdomUI : MonoBehaviour
         if (lines[i].text != text) lines[i].text = text;
     }
 
+    /// <summary>Puts the board beside the player's view again, if it is shown.</summary>
+    public void PlaceAgain() => shown = false;
+
     // Stand the board beside the player's view, turned towards the player.
     void Place()
     {
@@ -200,7 +203,7 @@ public class KingdomUI : MonoBehaviour
         }
         Picture(root, 0f, -268f, 860f, 3f, null, rule);
         string Key(string k, string what) => $"<color=#7A1212>{k}</color> {what}";
-        Text(root, string.Join("    ", Key("A / Tab", "next"), Key("L", "other hand"), Key("G", "outline"), Key("R", "align"), Key("H", "hide")),
+        Text(root, string.Join("    ", Key("A / Tab", "next"), Key("L", "other hand"), Key("X / V", "centre"), Key("G", "outline"), Key("R", "align"), Key("H", "hide")),
              0f, -303f, 940f, 44f, 27f, SoftInk);
     }
 

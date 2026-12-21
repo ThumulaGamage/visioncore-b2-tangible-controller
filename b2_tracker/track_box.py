@@ -79,27 +79,60 @@ def reproj_errors(ids, obj, img, rvec, tvec, K, dist):
     return {mid: float(np.sqrt(np.mean(d[i * 4:(i + 1) * 4] ** 2))) for i, mid in enumerate(ids)}
 
 
+# Used when only one marker is visible (values tuned on a recording of the real box):
+PIXELS_PER_DEGREE = 0.06       # a turn of 17 degrees must fit 1 px better to be believed
+MISSING_NEIGHBOUR_PX = 1.0     # penalty for a pose in which another marker should be in plain view, but was not seen
+
+
 class BoxTracker:
     def __init__(self, cfg, K, dist, model, single=False):
         self.cfg, self.K, self.dist, self.model, self.single = cfg, K, dist, model, single
         self.size = cfg["marker_size_mm"] / 1000.0
         self.box_T_marker = marker_to_box(model, self.size)
         self.prev = None                      # (rvec, tvec) of the last good pose
+        self.normal = {}                      # direction in which each marker faces, in the box frame
+        for mid, corners in model.items():
+            n = np.cross(corners[3] - corners[0], corners[1] - corners[0])
+            self.normal[mid] = n / np.linalg.norm(n)
 
-    def _initial_guess(self, ids, obj, img):
-        """Try each marker's own IPPE pose as a starting point; keep the one that fits all markers best."""
-        best, best_err = None, 1e9
+    def _missing_neighbour(self, seen, rvec, tvec):
+        """0..1: how clearly a marker that was NOT detected would face the camera in this pose."""
+        R, worst = cv2.Rodrigues(rvec)[0], 0.0
+        for mid, corners in self.model.items():
+            if mid not in seen:
+                centre = R @ corners.mean(axis=0) + tvec.ravel()
+                facing = -(R @ self.normal[mid]) @ centre / np.linalg.norm(centre)
+                worst = max(worst, min(1.0, (facing - 0.25) / 0.35))
+        return worst
+
+    def _best_start(self, ids, obj, img, seen):
+        """Best starting pose: the last pose, or one of the two poses that each marker allows on its own.
+
+        A single flat marker seen nearly face-on fits two different tilts almost equally well. Taking the
+        smaller error alone makes the pose flip between them. So with one marker, prefer the pose that is
+        closer to the last one, and in which no other marker should be in plain view.
+        Two or more markers have only one common answer."""
+        candidates = []
+        if self.prev is not None and len(ids) > 1:
+            candidates.append(self.prev)
         mobj = marker_object_points(self.size)
         for i, mid in enumerate(ids):
-            ok, rv, tv = cv2.solvePnP(mobj, img[i * 4:(i + 1) * 4], self.K, self.dist, flags=cv2.SOLVEPNP_IPPE_SQUARE)
-            if not ok:
-                continue
-            T = to_matrix(rv, tv) @ np.linalg.inv(self.box_T_marker[mid])      # camera <- box
-            rvec, _ = cv2.Rodrigues(T[:3, :3])
-            tvec = T[:3, 3].reshape(3, 1)
-            err = np.mean(list(reproj_errors(ids, obj, img, rvec, tvec, self.K, self.dist).values()))
-            if err < best_err:
-                best, best_err = (rvec, tvec), err
+            n, rvs, tvs, _ = cv2.solvePnPGeneric(mobj, img[i * 4:(i + 1) * 4], self.K, self.dist,
+                                                 flags=cv2.SOLVEPNP_IPPE_SQUARE)
+            for rv, tv in zip(rvs[:n], tvs[:n]):
+                T = to_matrix(rv, tv) @ np.linalg.inv(self.box_T_marker[mid])      # camera <- box
+                candidates.append((cv2.Rodrigues(T[:3, :3])[0], T[:3, 3].reshape(3, 1)))
+        best, best_score = None, 1e9
+        for rvec, tvec in candidates:
+            score = np.mean(list(reproj_errors(ids, obj, img, rvec, tvec, self.K, self.dist).values()))
+            if len(ids) == 1:
+                score += MISSING_NEIGHBOUR_PX * self._missing_neighbour(seen, rvec, tvec)
+            if len(ids) == 1 and self.prev is not None:
+                turn = cv2.Rodrigues(self.prev[0])[0].T @ cv2.Rodrigues(rvec)[0]
+                degrees = np.degrees(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1, 1)))
+                score += PIXELS_PER_DEGREE * degrees
+            if score < best_score:
+                best, best_score = (rvec, tvec), score
         return best
 
     def estimate(self, found):
@@ -111,7 +144,7 @@ class BoxTracker:
         while ids:
             obj = np.vstack([self.model[m] for m in ids])
             img = np.vstack([found[m] for m in ids])
-            guess = self.prev if self.prev is not None else self._initial_guess(ids, obj, img)
+            guess = self._best_start(ids, obj, img, found)
             if guess is None:
                 return False, None, None, [], rejected, None
             ok, rvec, tvec = cv2.solvePnP(obj, img, self.K, self.dist, guess[0].copy(), guess[1].copy(),
@@ -125,12 +158,9 @@ class BoxTracker:
                 rms = float(np.sqrt(np.mean(np.square(list(errs.values())))))
                 self.prev = (rvec, tvec)
                 return True, rvec, tvec, ids, rejected, rms
-            if self.prev is not None:         # the old pose may be a bad start: retry before blaming a marker
-                self.prev = None
-                continue
             if len(ids) == 1:                 # nothing left to drop: try again from scratch next frame
                 return False, None, None, [], rejected + ids, None
-            ids.remove(worst)                 # the next round starts from a fresh guess
+            ids.remove(worst)
             rejected.append(worst)
         return False, None, None, [], rejected, None
 
@@ -153,6 +183,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", help="camera index or video file (default from config.json)")
     ap.add_argument("--log", help="CSV file for per-frame results")
+    ap.add_argument("--record", help="save the camera picture to this .avi, to replay a problem later with --camera")
     ap.add_argument("--single", action="store_true", help="use only the best single marker (for comparison)")
     ap.add_argument("--no-filter", action="store_true", help="disable smoothing (for comparison)")
     ap.add_argument("--headless", action="store_true", help="no window (for recorded videos)")
@@ -171,6 +202,7 @@ def main():
     if args.camera is None or args.camera.isdigit():
         cap = LatestFrame(cap)                              # live camera only: a video file needs every frame
 
+    video = None
     logf = open(args.log, "w", newline="") if args.log else None
     log = csv.writer(logf) if logf else None
     if log:
@@ -186,6 +218,10 @@ def main():
             if not ok:
                 break
             now = time.time()
+            if args.record:                                 # the raw picture, before anything is drawn on it
+                if video is None:
+                    video = cv2.VideoWriter(args.record, cv2.VideoWriter_fourcc(*"MJPG"), 30, frame.shape[1::-1])
+                video.write(frame)
             fps = 1.0 / max(now - t_prev, 1e-6)
             t_prev = now
 
@@ -239,6 +275,8 @@ def main():
         cap.release()
         if logf:
             logf.close()
+        if video is not None:
+            video.release()
         if not args.headless:
             cv2.destroyAllWindows()
 
