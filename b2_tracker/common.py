@@ -1,6 +1,7 @@
 """Shared helpers for the B2 tangible-controller tracker (Team VisionCore)."""
 import json
 import os
+import threading
 
 import cv2
 import numpy as np
@@ -20,12 +21,60 @@ def open_camera(cfg, source=None):
     else:
         index = int(source) if source is not None else cfg["camera_index"]
         cap = cv2.VideoCapture(index, cv2.CAP_DSHOW) if os.name == "nt" else cv2.VideoCapture(index)
+        # MJPG first: uncompressed 720p is too much data for USB 2 and drops many webcams to about 10 fps
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg["frame_width"])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg["frame_height"])
+        cap.set(cv2.CAP_PROP_FPS, cfg.get("camera_fps", 30))
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # fewer old frames waiting (ignored by some drivers)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)   # calibration is only valid for a fixed focus
     if not cap.isOpened():
         raise SystemExit(f"Could not open camera/video: {source if source is not None else cfg['camera_index']}")
+    if source is None or str(source).isdigit():
+        w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        print(f"Camera: {w}x{h}, {cap.get(cv2.CAP_PROP_FPS):.0f} fps (reported by the driver)")
+        if (w, h) != (cfg["frame_width"], cfg["frame_height"]):
+            print(f"WARNING: config.json asks for {cfg['frame_width']}x{cfg['frame_height']}. "
+                  "The calibration is only valid at the resolution it was made with.")
     return cap
+
+
+class LatestFrame:
+    """Reads a live camera on its own thread and keeps only the newest frame.
+
+    If processing is slower than the camera, frames are skipped instead of queuing up,
+    so the pose never falls further and further behind the real box."""
+
+    def __init__(self, cap, timeout=5.0):
+        self.cap, self.timeout = cap, timeout
+        self.frame, self.ended, self.running = None, False, True
+        self.cond = threading.Condition()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        while self.running:
+            ok, frame = self.cap.read()
+            with self.cond:
+                if ok:
+                    self.frame = frame
+                else:
+                    self.ended = True
+                self.cond.notify()
+            if not ok:
+                return
+
+    def read(self):
+        """Wait for a frame that has not been returned yet. (False, None) if the camera stops."""
+        with self.cond:
+            self.cond.wait_for(lambda: self.frame is not None or self.ended, self.timeout)
+            frame, self.frame = self.frame, None
+        return frame is not None, frame
+
+    def release(self):
+        self.running = False
+        self.thread.join(timeout=2)
+        self.cap.release()
 
 
 def make_detector(cfg):

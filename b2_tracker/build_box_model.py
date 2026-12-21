@@ -8,10 +8,13 @@ Run:   python build_box_model.py
        Turn the box slowly so every face is seen together with a neighbouring face.
        Frames with 2+ markers are recorded automatically.  S = compute and save, Q = quit.
 Output: box_model.json (3-D corners of every marker in the box frame, metres).
+The model is checked first. If it does not look like a box, it goes to box_model_rejected.json and
+box_model.json is left alone. The model being replaced is kept as box_model_previous.json.
 """
 import argparse
 import json
 import os
+import shutil
 from collections import defaultdict, deque
 
 import cv2
@@ -134,6 +137,103 @@ def refine_model(corners, observations, K, dist, cfg, iters=3):
     return corners
 
 
+def outward_normal(c):
+    n = np.cross(c[3] - c[0], c[1] - c[0])
+    return n / np.linalg.norm(n)
+
+
+def orient_model(corners, box_length_mm=None):
+    """Give the box the same axes and centre every time, whichever marker was seen most.
+
+    In Unity:  +Y runs along the box towards marker 0's end, and marker 3's side faces -Z (the side the
+    clipboard's paper is on). Unity mirrors y, so in these OpenCV-style axes the end is at -y.
+    Origin = box centre. Along the box that needs a marker opposite marker 0, or box_length_mm in
+    config.json; otherwise it is level with the side markers.
+    Returns (corners, notes)."""
+    if 0 not in corners:
+        return corners, ["marker 0 is missing, so the box axes were NOT fixed"]
+    notes = []
+    normal = {m: outward_normal(c) for m, c in corners.items()}
+    mid = {m: c.mean(axis=0) for m, c in corners.items()}
+    sides = [m for m in sorted(corners) if abs(normal[m] @ normal[0]) < 0.5]
+    if not sides:
+        return corners, ["no side markers, so the box axes were NOT fixed"]
+    up = normal[0]
+    # End flaps are often not square, so take the long axis from the sides when two directions are known.
+    _, sv, Vt = np.linalg.svd(np.array([normal[m] for m in sides]))
+    if len(sides) >= 2 and sv[1] > 0.5:
+        up = Vt[2] * np.sign(Vt[2] @ normal[0])
+    front = 3 if 3 in sides else sides[0]
+    if front != 3:
+        notes.append(f"marker 3 is not on a side, so marker {front} is used as the front")
+    y = -up
+    z = -(normal[front] - (normal[front] @ up) * up)
+    z /= np.linalg.norm(z)
+    R = np.array([np.cross(y, z), y, z])                   # rows = new axes
+    n = {m: R @ v for m, v in normal.items()}
+    p = {m: R @ v for m, v in mid.items()}
+    side_mean = np.mean([p[m] for m in sides], axis=0)
+    origin = side_mean.copy()
+    for axis, name in ((0, "width (X)"), (1, "length (Y)"), (2, "depth (Z)")):
+        plus = [p[m][axis] for m in p if n[m][axis] > 0.7]
+        minus = [p[m][axis] for m in p if n[m][axis] < -0.7]
+        if plus and minus:
+            origin[axis] = (np.mean(plus) + np.mean(minus)) / 2
+            notes.append(f"{name}: {(np.mean(plus) - np.mean(minus)) * 1000:.0f} mm between markers on opposite faces")
+        elif axis == 1 and box_length_mm:
+            origin[axis] = p[0][axis] + box_length_mm / 2000.0
+    return {m: (R @ c.T).T - origin for m, c in corners.items()}, notes
+
+
+def check_model(corners, observations, K, dist, cfg):
+    """Return a list of problems that show the model is wrong (empty = looks like a real box)."""
+    from track_box import BoxTracker
+    problems = []
+    size_mm = cfg["marker_size_mm"]
+    normals = {}
+    for mid, c in corners.items():
+        n = np.cross(c[1] - c[0], c[3] - c[0])
+        normals[mid] = n = n / np.linalg.norm(n)
+        bend = abs((c[2] - c[0]) @ n) * 1000
+        if bend > 0.06 * size_mm:
+            problems.append(f"marker {mid}: corners are {bend:.1f} mm out of flat")
+        edges = np.array([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]) * 1000
+        worst = edges[np.argmax(abs(edges - size_mm))]
+        if abs(worst - size_mm) > 0.06 * size_mm:
+            problems.append(f"marker {mid}: one side is {worst:.1f} mm, should be {size_mm:.1f} mm")
+
+    # Faces of a box are parallel or at right angles. Blame the marker that disagrees with most others,
+    # remove it, and look again, so one bad marker does not make the good ones look bad.
+    left = sorted(normals)
+    while len(left) > 1:
+        off = {}
+        for a in left:
+            angles = [np.degrees(np.arccos(np.clip(abs(normals[a] @ normals[b]), 0, 1))) for b in left if b != a]
+            off[a] = [min(x, 90 - x) for x in angles]
+        bad = max(left, key=lambda m: (sum(x > 10 for x in off[m]), max(off[m])))
+        if max(off[bad]) <= 10:
+            break
+        problems.append(f"marker {bad}: tilted {max(off[bad]):.0f} deg from the other faces")
+        left.remove(bad)
+
+    # Does each marker agree with the others in the recorded frames?
+    tracker = BoxTracker(cfg, K, dist, corners)
+    seen, dropped = defaultdict(int), defaultdict(int)
+    for found in observations:
+        tracker.prev = None
+        _, _, _, used, _, _ = tracker.estimate(found)
+        for mid in found:
+            if mid in corners:
+                seen[mid] += 1
+                dropped[mid] += mid not in used
+    for mid in sorted(corners):
+        if seen[mid] < 20:
+            problems.append(f"marker {mid}: seen in only {seen[mid]} frames with another marker, show it for longer")
+        elif dropped[mid] > 0.3 * seen[mid]:
+            problems.append(f"marker {mid}: disagrees with the other markers in {100 * dropped[mid] / seen[mid]:.0f}% of frames")
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", help="camera index or video file")
@@ -197,13 +297,28 @@ def main():
         raise SystemExit("Could not build a model: " + info)
     print("Refining the model by triangulating corners from all views...")
     corners = refine_model(corners, observations, K, dist, cfg)
+    corners, notes = orient_model(corners, cfg.get("box_length_mm"))
+    for note in notes:
+        print("Box: " + note)
     missing = ids - set(corners)
-    with open(os.path.join(HERE, "box_model.json"), "w") as f:
+    problems = check_model(corners, observations, K, dist, cfg)
+    target = os.path.join(HERE, "box_model.json")
+    if problems:
+        target = os.path.join(HERE, "box_model_rejected.json")
+    elif os.path.exists(target):
+        shutil.copyfile(target, os.path.join(HERE, "box_model_previous.json"))
+    with open(target, "w") as f:
         json.dump({"marker_size_m": size_m, "info": info,
                    "corners": {str(k): v.round(6).tolist() for k, v in sorted(corners.items())}}, f, indent=2)
-    print(f"Saved box_model.json with markers {sorted(corners)} ({info}, {frames} frames).")
+    print(f"Saved {os.path.basename(target)} with markers {sorted(corners)} ({info}, {frames} frames).")
     if missing:
         print(f"WARNING: markers {sorted(missing)} were never seen together with another marker - record again.")
+    if problems:
+        print("\nMODEL REJECTED - box_model.json was not changed:")
+        for p in problems:
+            print("  - " + p)
+        raise SystemExit("Check that these markers are glued flat and that no spare marker is in view, then record again.")
+    print("Model check passed.")
 
 
 if __name__ == "__main__":
