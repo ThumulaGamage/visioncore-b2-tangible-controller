@@ -75,6 +75,8 @@ public class AlignmentCalibrator : MonoBehaviour
     bool triggerWasHeld;
     Vector3 scenePosition, startPosition;             // WebcamFrame as placed in the scene, and where R puts it
     Quaternion sceneRotation, startRotation;
+    Vector3 holdPoint;                                // where the box is shown while there is no alignment
+    bool hasHoldPoint, bringBox;
 
     static string FilePath => Path.Combine(Application.persistentDataPath, "b2_alignment.json");
 
@@ -103,6 +105,8 @@ public class AlignmentCalibrator : MonoBehaviour
     // LateUpdate, so the box and the controller have both been moved for this frame already.
     void LateUpdate()
     {
+        BringBox();
+
         // Compare with the last frame instead of using WasPressedThisFrame(): XR devices are also updated
         // just before rendering, and presses that arrive there are missed by WasPressedThisFrame().
         bool triggerHeld = trigger.IsPressed();
@@ -121,18 +125,29 @@ public class AlignmentCalibrator : MonoBehaviour
         if (record) RecordPair();
     }
 
-    /// <summary>Moves the place where the box is shown while there is no alignment yet, so that it is in front
-    /// of the player. An alignment that was measured or loaded is not changed.</summary>
-    public void MoveStart(Vector3 position, Quaternion rotation)
+    /// <summary>While there is no alignment yet, shows the box within the player's reach: its present position
+    /// is put at the point "hold". An alignment that was measured or loaded is not changed.</summary>
+    public void MoveStart(Vector3 position, Quaternion rotation, Vector3 hold)
     {
         if (!enabled) return;
+        holdPoint = hold;
+        hasHoldPoint = bringBox = true;
         startPosition = position + rotation * scenePosition;
         startRotation = rotation * sceneRotation;
         if (calibrating && RmsErrorMm == 0f) webcamFrame.SetPositionAndRotation(startPosition, startRotation);
     }
 
+    // Waits until the camera sees the box, because its position is needed.
+    void BringBox()
+    {
+        if (!bringBox || !calibrating || RmsErrorMm != 0f || !poseReceiver.IsTracking) return;
+        bringBox = false;
+        webcamFrame.position += holdPoint - poseReceiver.target.position;
+    }
+
     void StartCalibration()
     {
+        bringBox = hasHoldPoint;
         boxPoints.Clear();
         controllerPoints.Clear();
         webcamFrame.SetPositionAndRotation(startPosition, startRotation);
