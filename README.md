@@ -19,7 +19,7 @@ with no visible drift.
 ## Repository layout
 | Folder | Contents |
 |---|---|
-| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`, `HeldObjects.cs`, `AlignmentCalibrator.cs`, `KingdomScene.cs`, `GripHand.cs`, `KingdomUI.cs`), hand models in `Resources/Hands/` |
+| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`, `HeldObjects.cs`, `AlignmentCalibrator.cs`, `KingdomScene.cs`, `GripHand.cs`, `PlayerBody.cs`, `SkinnedPieces.cs`, `KingdomUI.cs`), hand models in `Resources/Hands/` |
 | `Packages/`, `ProjectSettings/` | Unity package list and project settings (OpenXR, Oculus Touch profile) |
 | `b2_tracker/` | Python tracker: calibration, box model, tracking, printable markers, self-tests (see its README) |
 
