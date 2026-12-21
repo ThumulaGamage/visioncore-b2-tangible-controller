@@ -73,8 +73,8 @@ public class AlignmentCalibrator : MonoBehaviour
     readonly List<Vector3> controllerPoints = new List<Vector3>();   // b_i, world
     InputAction trigger;
     bool triggerWasHeld;
-    Vector3 startPosition;
-    Quaternion startRotation;
+    Vector3 scenePosition, startPosition;             // WebcamFrame as placed in the scene, and where R puts it
+    Quaternion sceneRotation, startRotation;
 
     static string FilePath => Path.Combine(Application.persistentDataPath, "b2_alignment.json");
 
@@ -95,8 +95,8 @@ public class AlignmentCalibrator : MonoBehaviour
             enabled = false;
             return;
         }
-        startPosition = webcamFrame.position;
-        startRotation = webcamFrame.rotation;
+        startPosition = scenePosition = webcamFrame.position;
+        startRotation = sceneRotation = webcamFrame.rotation;
         if (!Load()) StartCalibration();
     }
 
@@ -119,6 +119,16 @@ public class AlignmentCalibrator : MonoBehaviour
         record |= kb != null && kb.cKey.wasPressedThisFrame;
 #endif
         if (record) RecordPair();
+    }
+
+    /// <summary>Moves the place where the box is shown while there is no alignment yet, so that it is in front
+    /// of the player. An alignment that was measured or loaded is not changed.</summary>
+    public void MoveStart(Vector3 position, Quaternion rotation)
+    {
+        if (!enabled) return;
+        startPosition = position + rotation * scenePosition;
+        startRotation = rotation * sceneRotation;
+        if (calibrating && RmsErrorMm == 0f) webcamFrame.SetPositionAndRotation(startPosition, startRotation);
     }
 
     void StartCalibration()

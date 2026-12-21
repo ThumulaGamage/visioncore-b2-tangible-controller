@@ -14,6 +14,12 @@ def load_config(path=os.path.join(HERE, "config.json")):
         return json.load(f)
 
 
+def camera_format(cap):
+    """Four-letter picture format, e.g. MJPG (compressed, fast) or YUY2 (uncompressed, slow at 720p)."""
+    code = int(cap.get(cv2.CAP_PROP_FOURCC))
+    return "".join(chr((code >> 8 * i) & 0xFF) for i in range(4)) if code > 0 else "unknown"
+
+
 def open_camera(cfg, source=None):
     """Open the webcam (or a video file when `source` is a path)."""
     if source is not None and not str(source).isdigit():
@@ -21,18 +27,19 @@ def open_camera(cfg, source=None):
     else:
         index = int(source) if source is not None else cfg["camera_index"]
         cap = cv2.VideoCapture(index, cv2.CAP_DSHOW) if os.name == "nt" else cv2.VideoCapture(index)
-        # MJPG first: uncompressed 720p is too much data for USB 2 and drops many webcams to about 10 fps
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg["frame_width"])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg["frame_height"])
         cap.set(cv2.CAP_PROP_FPS, cfg.get("camera_fps", 30))
+        # MJPG must come after size and fps, which reset it on the C930e (measured with camera_test.py:
+        # 30 fps this way, 10 fps otherwise, because uncompressed 720p is too much data for USB 2)
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # fewer old frames waiting (ignored by some drivers)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)   # calibration is only valid for a fixed focus
     if not cap.isOpened():
         raise SystemExit(f"Could not open camera/video: {source if source is not None else cfg['camera_index']}")
     if source is None or str(source).isdigit():
         w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        print(f"Camera: {w}x{h}, {cap.get(cv2.CAP_PROP_FPS):.0f} fps (reported by the driver)")
+        print(f"Camera: {w}x{h}, {cap.get(cv2.CAP_PROP_FPS):.0f} fps (reported by the driver), format {camera_format(cap)}")
         if (w, h) != (cfg["frame_width"], cfg["frame_height"]):
             print(f"WARNING: config.json asks for {cfg['frame_width']}x{cfg['frame_height']}. "
                   "The calibration is only valid at the resolution it was made with.")
@@ -77,11 +84,42 @@ class LatestFrame:
         self.cap.release()
 
 
+class MultiPassDetector:
+    """Looks for markers with three black/white threshold settings and joins the results.
+
+    A marker without its white border (black ink right at the box edge) has little contrast with the
+    cardboard, and which setting finds it depends on the light. If two passes find the same marker,
+    the first (standard) pass wins, so clean markers are measured exactly as before."""
+
+    PASSES = ((7, 23, 10), (9, 63, 10), (21, 63, 20))      # threshold constant, largest window, window step
+
+    def __init__(self, dictionary):
+        self.detectors = []
+        for constant, window, step in self.PASSES:
+            params = cv2.aruco.DetectorParameters()
+            params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX   # sub-pixel corners
+            params.adaptiveThreshConstant = constant
+            params.adaptiveThreshWinSizeMax = window
+            params.adaptiveThreshWinSizeStep = step
+            if self.detectors:
+                params.polygonalApproxAccuracyRate = 0.05
+            self.detectors.append(cv2.aruco.ArucoDetector(dictionary, params))
+
+    def detectMarkers(self, gray):
+        found = {}
+        for detector in self.detectors:
+            corners, ids, _ = detector.detectMarkers(gray)
+            if ids is not None:
+                for c, i in zip(corners, ids.flatten()):
+                    found.setdefault(int(i), c)
+        if not found:
+            return (), None, ()
+        return tuple(found.values()), np.array(list(found)).reshape(-1, 1), ()
+
+
 def make_detector(cfg):
     dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, cfg["aruco_dictionary"]))
-    params = cv2.aruco.DetectorParameters()
-    params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX   # sub-pixel corners
-    return cv2.aruco.ArucoDetector(dictionary, params), dictionary
+    return MultiPassDetector(dictionary), dictionary
 
 
 def detect(detector, gray, valid_ids):

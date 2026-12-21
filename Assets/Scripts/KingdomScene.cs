@@ -7,6 +7,7 @@
 // To switch it off, add this component to an object in the scene and untick it.
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 
 [DisallowMultipleComponent]
@@ -26,6 +27,14 @@ public class KingdomScene : MonoBehaviour
     readonly List<Vector3> flameScales = new List<Vector3>();
     readonly List<Light> fireLights = new List<Light>();
     System.Random random;
+
+    // Where the player stands in the kingdom's own coordinates: on the road, with the castle gate straight ahead (+z)
+    static readonly Vector3 PlayerSpot = new Vector3(0f, 0f, -1.84f);
+    InputAction centreButton;
+    Light sun;
+    Material sky;
+    bool wasWorn;
+    float centreAt = float.PositiveInfinity;
 
     Geo stone, darkStone, paving, grass, road, roof, wood, plaster, leaves, darkLeaves, hill, mountain, snow, iron, gold, glow, dark;
 
@@ -55,8 +64,21 @@ public class KingdomScene : MonoBehaviour
         SetUpLight();
     }
 
+    void OnEnable()
+    {
+        if (centreButton == null)
+        {
+            centreButton = new InputAction("Centre the castle", InputActionType.Button, "<XRController>{LeftHand}/{PrimaryButton}");
+            centreButton.AddBinding("<Keyboard>/v");
+        }
+        centreButton.Enable();
+    }
+
+    void OnDisable() => centreButton.Disable();
+
     void OnDestroy()
     {
+        centreButton?.Dispose();
         foreach (Object o in owned) if (o != null) Destroy(o);
     }
 
@@ -386,7 +408,6 @@ public class KingdomScene : MonoBehaviour
     void SetUpLight()
     {
         Vector3 sunDirection = toSun.normalized;
-        Light sun = null;
         foreach (Light l in FindObjectsByType<Light>(FindObjectsInactive.Exclude))
             if (l.type == LightType.Directional) { sun = l; break; }
         if (sun == null)
@@ -412,7 +433,7 @@ public class KingdomScene : MonoBehaviour
 
         Shader shader = Shader.Find("Skybox/Panoramic");
         if (shader == null) return;                   // not included in a build: the old sky stays
-        var sky = new Material(shader) { name = "Kingdom sky" };
+        sky = new Material(shader) { name = "Kingdom sky" };
         owned.Add(sky);
         sky.SetTexture("_MainTex", SkyTexture(sunDirection));
         sky.SetFloat("_Exposure", 1f);
@@ -420,10 +441,56 @@ public class KingdomScene : MonoBehaviour
         DynamicGI.UpdateEnvironment();                // so that steel and gold reflect the new sky
     }
 
+    // ---------------------------------------------------------------- facing the player
+
+    // The headset may start facing any way, so the castle is put in front of the player: one second after the
+    // headset is put on, and whenever X (left controller) or V is pressed.
+    void CentreWhenNeeded()
+    {
+        bool worn = HeadsetWorn();
+        if (!worn) centreAt = float.PositiveInfinity;
+        else if (!wasWorn) centreAt = Time.unscaledTime + 1f;       // time to settle it on the head
+        wasWorn = worn;
+        if (Time.unscaledTime < centreAt && !centreButton.WasPressedThisFrame()) return;
+        centreAt = float.PositiveInfinity;
+        Centre();
+    }
+
+    static bool HeadsetWorn()
+    {
+        UnityEngine.XR.InputDevice head = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+        return !head.isValid || !head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.userPresence, out bool worn) || worn;
+    }
+
+    /// <summary>Turns and moves the kingdom so that the player looks straight at the castle.
+    /// The XR Origin stays where it is, because the camera alignment is only valid for that position.</summary>
+    public void Centre()
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return;
+        Vector3 ahead = cam.transform.forward;
+        if (Mathf.Abs(ahead.y) > 0.9f) ahead = -Mathf.Sign(ahead.y) * cam.transform.up;      // looking at the floor or the sky
+        ahead.y = 0f;
+        Quaternion turn = Quaternion.LookRotation(ahead);
+        Vector3 position = cam.transform.position - turn * PlayerSpot;
+        position.y = 0f;                              // the ground stays on the real floor
+        transform.SetPositionAndRotation(position, turn);
+
+        sun.transform.rotation = turn * Quaternion.LookRotation(-toSun);
+        if (sky != null) sky.SetFloat("_Rotation", Mathf.Repeat(-turn.eulerAngles.y, 360f));  // this shader turns the other way
+        DynamicGI.UpdateEnvironment();
+
+        AlignmentCalibrator alignment = FindAnyObjectByType<AlignmentCalibrator>();
+        if (alignment != null) alignment.MoveStart(position, turn);
+        KingdomUI board = FindAnyObjectByType<KingdomUI>();
+        if (board != null) board.PlaceAgain();
+    }
+
     // ---------------------------------------------------------------- movement
 
     void Update()
     {
+        CentreWhenNeeded();
         float t = Time.time;
         foreach (Flag f in flags)
         {

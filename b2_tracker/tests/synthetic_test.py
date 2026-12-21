@@ -217,6 +217,23 @@ def test_orientation():
     return worst
 
 
+def test_single_marker_turn():
+    """Turn the box slowly with ONE marker visible: the pose must not flip to the mirror-like second answer."""
+    wrong = frames = 0
+    for trial in range(40):
+        tr = BoxTracker(cfg, K, DIST, IDEAL)
+        side = np.radians(rng.uniform(-10, 10))
+        for k, a in enumerate(np.radians(np.arange(-40, 41, 4))):
+            R = cv2.Rodrigues(np.array([np.pi + side, 0, 0]))[0] @ cv2.Rodrigues(np.array([0, a, 0]))[0]
+            t = np.array([0.03, 0.0, 0.7])
+            px = cv2.projectPoints(IDEAL[0], cv2.Rodrigues(R)[0], t, K, DIST)[0].reshape(-1, 2)
+            ok, rvec, *_ = tr.estimate({0: px + rng.normal(0, 0.5, (4, 2))})
+            frames += 1
+            wrong += not ok or rot_err_deg(cv2.Rodrigues(rvec)[0], R) > 20
+    print(f"[one marker turning] wrong direction in {100 * wrong / frames:.1f}% of {frames} frames")
+    return 100 * wrong / frames
+
+
 def test_recovery():
     """Jump between unrelated poses WITHOUT resetting: an old pose must not cost good markers."""
     tr = BoxTracker(cfg, K, DIST, IDEAL)
@@ -238,5 +255,6 @@ if __name__ == "__main__":
     occ = test_occlusion()
     rec = test_recovery()
     ori = test_orientation()
-    ok = f1 <= 3 and p1 < 3 and r1 < 1 and merr < 3 and f2 <= 3 and p2 < 4 and r2 < 1.5 and res[False][0] <= res[True][0] and occ >= 30 and check_ok and rec >= 95 and ori < 0.01
+    one = test_single_marker_turn()
+    ok = f1 <= 3 and p1 < 3 and r1 < 1 and merr < 3 and f2 <= 3 and p2 < 4 and r2 < 1.5 and res[False][0] <= res[True][0] and occ >= 30 and check_ok and rec >= 95 and ori < 0.01 and one < 5
     print("\nRESULT:", "PASS" if ok else "CHECK")
