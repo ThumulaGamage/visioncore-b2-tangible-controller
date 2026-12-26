@@ -1,13 +1,15 @@
 """Shared helpers for the B2 tangible-controller tracker (Team VisionCore)."""
 import json
 import os
+import sys
 import threading
 import time
 
 import cv2
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+# Folder with config.json, box_model.json and calibration.npz: next to the .exe when packaged with PyInstaller
+HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 
 
 def load_config(path=os.path.join(HERE, "config.json")):
