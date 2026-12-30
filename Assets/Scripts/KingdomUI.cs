@@ -105,18 +105,58 @@ public class KingdomUI : MonoBehaviour
         else if (tracking) Line(0, Good, $"Box tracked: camera {receiver.PosesPerSecond}, headset {framesPerSecond} per second");
         else Line(0, Bad, "Box lost: show its markers to the camera");
 
-        if (!tracking) Line(1, Wait, "Hand: waiting for the box");
+        if (alignment != null && alignment.isActiveAndEnabled && alignment.calibrating) AlignmentAdvice();
+        else if (!tracking) Line(1, Wait, "Hand: waiting for the box");
         else if (hand == null || !hand.enabled) Line(1, Wait, "Hand model not found");
         else if (hand.IsHolding) Line(1, Good, $"{held.current} in your {(hand.leftHand ? "left" : "right")} hand");
         else Line(1, Gold, $"{held.current} set down: pick it up");
 
         if (alignment == null || !alignment.isActiveAndEnabled) Line(2, Wait, "Alignment is off");
         else if (alignment.calibrating && alignment.PairCount == 0) Line(2, Wait, "Align: controller to the box, pull the trigger");
-        else if (alignment.calibrating) Line(2, Wait, $"Align: {alignment.PairCount} points{Error()}, Enter to finish");
+        else if (alignment.calibrating) AlignmentResult();
+        else if (LiveGap(out float gapMm))
+            Line(2, gapMm <= 20f ? Good : gapMm <= 50f ? Wait : Bad, $"Live gap {gapMm:F0} mm{(gapMm > 50f ? ": R to align again" : "")}{Error()}");
         else Line(2, Good, "Aligned with the camera" + Error());
     }
 
     string Error() => alignment.RmsErrorMm > 0f ? $", error {alignment.RmsErrorMm:F0} mm" : "";
+
+    // While aligning: what to do before the next trigger pull, and at the end whether the result is good enough.
+    void AlignmentAdvice()
+    {
+        if (alignment.PairCount >= AlignmentCalibrator.GoodPairs && alignment.RmsErrorMm > 0f)
+        {
+            if (alignment.RmsErrorMm <= AlignmentCalibrator.GoodErrorMm) Line(1, Good, "GOOD: press Enter");
+            else if (alignment.RmsErrorMm <= AlignmentCalibrator.UsableErrorMm) Line(1, Wait, "Usable: press Enter, or R to try again");
+            else Line(1, Bad, "Error too large: press R and start again");
+            return;
+        }
+        bool ready = alignment.ReadyToRecord(out string advice);
+        Line(1, ready ? Good : Wait, advice);
+    }
+
+    // While aligning: the error of the newest pair, and with all pairs taken the worst one.
+    void AlignmentResult()
+    {
+        int n = alignment.PairCount;
+        if (!alignment.NewestError(out float mm)) { Line(2, Wait, $"Recorded {n} of {AlignmentCalibrator.GoodPairs}, errors from point 4"); return; }
+        int number = n;
+        string label = "Point ";
+        if (n >= AlignmentCalibrator.GoodPairs && alignment.WorstPair(out number, out mm)) label = "Worst: point ";
+        string word = mm <= 20f ? "good" : mm <= 30f ? "fair" : "bad";
+        Line(2, mm <= 20f ? Good : mm <= 30f ? Wait : Bad, $"{label}{number}: {mm:F0} mm, {word}.  All {n}{Error()}");
+    }
+
+    // Live check of the alignment: distance from the right controller to the virtual box. The alignment puts the box
+    // position on the controller, so this is near 0 while the controller is held where it was held for the alignment.
+    // Only for display. Not shown when the box is lost, or the controller is too far away to be held against it.
+    bool LiveGap(out float mm)
+    {
+        mm = 0f;
+        if (receiver == null || !receiver.IsTracking || receiver.target == null || alignment.rightController == null) return false;
+        mm = Vector3.Distance(receiver.target.position, alignment.rightController.position) * 1000f;
+        return mm < 400f;
+    }
 
     void Line(int i, Color color, string text)
     {
