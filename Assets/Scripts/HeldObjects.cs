@@ -39,7 +39,7 @@ public class HeldObjects : MonoBehaviour
     [Header("Ghost box")]
     public bool showGhostBox;
     [Tooltip("Real box in millimetres: X = width of marker 3's side, Y = length, Z = depth. Measure your box.")]
-    public Vector3 boxSizeMm = new Vector3(102f, 320f, 66f);
+    public Vector3 boxSizeMm = new Vector3(70f, 235f, 45f);
 
     [Header("Status panel (desktop window only, not in the headset)")]
     public bool showStatus = true;

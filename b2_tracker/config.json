@@ -4,7 +4,7 @@
   "frame_height": 720,
   "aruco_dictionary": "DICT_6X6_250",
   "marker_ids": [0, 1, 2, 3, 4, 5],
-  "marker_size_mm": 60.0,
+  "marker_size_mm": 41.3,
   "chessboard_inner_corners": [9, 6],
   "chessboard_square_mm": 24.0,
   "udp_host": "127.0.0.1",
