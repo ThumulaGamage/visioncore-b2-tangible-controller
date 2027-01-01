@@ -34,6 +34,36 @@ with no visible drift.
 | Python | 3.11 or newer, with OpenCV, NumPy and Pillow (`b2_tracker/requirements.txt`) |
 | Camera | USB webcam (720p or 1080p) on a fixed tripod |
 
+### Libraries and versions
+Python (`pip install -r b2_tracker/requirements.txt`). These are the versions the self-test was last run with:
+
+| Library | Version | Used for |
+|---|---|---|
+| Python | 3.15.2 | Tracker |
+| OpenCV (`opencv-python`) | 5.1.0 | Markers, calibration, pose |
+| NumPy | 2.5.5 | Calculations |
+| Pillow | 13.0.0 | Printable PDF pages |
+
+Unity packages (installed by Unity from `Packages/manifest.json` when the project opens):
+
+| Package | Version |
+|---|---|
+| OpenXR Plugin | 1.19.0 |
+| XR Interaction Toolkit | 3.7.0 |
+| XR Plugin Management | 6.0.0 |
+| XR Core Utilities | 6.0.0 |
+| XR Hands | 1.10.0 |
+| XR Composition Layers | 2.6.1 |
+| AR Foundation | 6.7.1 |
+| Unity OpenXR: Meta | 2.7.0 |
+| Unity OpenXR: Android XR | 1.5.0 |
+| Input System | 6.7.0 |
+| Universal Render Pipeline | 17.7.0 |
+| Unity UI and TextMesh Pro (`com.unity.ugui`) | 2.7.0 |
+
+The VR template also brings in AR Foundation, Meta and Android XR; our scene does not need them. Editor-only packages are
+listed in `Packages/manifest.json`.
+
 ## Quick start
 1. Clone the repository and open the folder in **Unity Hub** (Add project from disk), using Unity 6000.7.1f1.
 2. Open `Assets/Scenes/B2_Main` and press **Play**. Without a headset, the XR Device Simulator is used.
