@@ -23,6 +23,7 @@ with no visible drift.
 | `Packages/`, `ProjectSettings/` | Unity package list and project settings (OpenXR, Oculus Touch profile) |
 | `b2_tracker/` | Python tracker: calibration, box model, tracking, printable markers, self-tests (see its [README](b2_tracker/README.md)) |
 | `test_results/` | Real-box test logs, alignment data and [results.md](test_results/results.md) |
+| [architecture.md](architecture.md) | System design: parts, data flow, coordinate systems and design decisions |
 
 ## Requirements
 | Part | Version |
@@ -63,7 +64,7 @@ with no visible drift.
 | G | Show or hide the outline of the real box |
 | H | Show or hide the notice board |
 | L, or Y on the left controller | Change the hand that holds the object |
-| Right trigger, or C | Record one alignment pair |
+| Right trigger, or C (Unity Editor only) | Record one alignment pair |
 | Enter | Finish the alignment |
 | R | Start the alignment again |
 
