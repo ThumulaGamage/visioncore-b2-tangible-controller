@@ -5,7 +5,7 @@ orientation and sends it to Unity, where a virtual object follows the box inside
 
 ```
 webcam -> detect markers -> one solvePnP on all visible markers (box model) -> reject outliers
-       -> One Euro filter -> hold pose during short occlusions -> UDP -> Unity (PoseReceiver.cs)
+       -> motion filter + velocity -> hold pose during short occlusions -> UDP -> Unity (PoseReceiver.cs)
 ```
 
 ## Install
@@ -23,6 +23,9 @@ Tested with Python 3.11+, OpenCV 4.8+/5.0, NumPy, Pillow. (Write the exact versi
 | 4 | `python build_box_model.py` | Turn the box slowly so every face is seen together with a neighbour. S saves `box_model.json`. |
 | 5 | `python track_box.py` | Tracks the box and sends the pose to Unity on UDP port 5065. Q quits. |
 
+Optional in `config.json`: `box_length_mm`, the box length. Set it if there is no marker opposite marker 0, so the
+box centre is still correct. Marker 0 must be on an end and marker 3 on a side.
+
 Comparison and testing options for `track_box.py`:
 `--log run01.csv` (save every frame), `--single` (best single marker only), `--no-filter` (no smoothing),
 `--camera video.avi --headless` (process a recorded video).
@@ -32,7 +35,7 @@ Comparison and testing options for `track_box.py`:
 without a camera. Scene setup: an empty `WebcamFrame` (where the webcam is in VR) with the tracked object as
 its child; a `PoseReceiver` object with the script and its Target set to the tracked object.
 
-UDP message, OpenCV camera frame (x right, y down, z forward), metres: `valid,x,y,z,qx,qy,qz,qw`.
+UDP message, OpenCV camera frame (x right, y down, z forward), metres: `valid,x,y,z,qx,qy,qz,qw,age,vx,vy,vz,wx,wy,wz` (`age` = seconds since the picture was taken, `v` = velocity in m/s, `w` = turning speed as a rotation vector in rad/s; Unity uses these to predict).
 Unity flips the y axis (position y, and quaternion x and z).
 
 ## Files
@@ -44,6 +47,7 @@ Unity flips the y axis (position y, and quaternion x and z).
 | `calibrate.py` | Camera calibration (live or `--images folder`) |
 | `build_box_model.py` | Learns each marker's position on the box: pairwise poses, then corner triangulation from all views, scaled to the known marker size |
 | `track_box.py` | The tracker |
+| `analyse_runs.py` | Turns the `--log` CSV files into a results table for the report |
 | `tests/synthetic_test.py` | Self-test with a rendered cube of known pose (no camera) |
 | `tests/make_test_media.py` | Makes test chessboard images and a box video |
 
@@ -68,8 +72,11 @@ These are synthetic results; real camera results must come from your own ten tes
 |---|---|---|
 | `max_reproj_error_px` | 4.0 | A correct pose fits within 1–2 px; above 4 px a marker is likely misdetected and is dropped |
 | `hold_time_s` | 0.5 | Long enough to bridge a hand passing over the box, short enough that a lost box does not freeze in VR |
-| `filter_min_cutoff`, `filter_beta` | 1.0, 0.05 | Starting values; tune by holding still (lower cutoff = less jitter) and moving fast (higher beta = less lag) |
+| `filter_min_cutoff` | 0.7 | Lower = calmer when the box is held still |
+| `filter_beta`, `filter_beta_rotation` | 20, 4 | Higher = less lag when moving, but more jitter |
+| `camera_exposure` | -8 | Shortest exposure, as a power of 2 (-8 = 1/256 s). Longer is used if the room is too dark. `null` = automatic |
+| `camera_delay_ms` | 35 | Exposure and transfer time of the camera. An estimate, not measured |
 
 ## Credits
-Uses OpenCV (ArUco, solvePnP, calibrateCamera). One Euro filter: Casiez, Roussel and Vogel, CHI 2012.
+Uses OpenCV (ArUco, solvePnP, calibrateCamera). The speed-dependent cut-off of the filter follows the One Euro filter: Casiez, Roussel and Vogel, CHI 2012.
 Code written by Team VisionCore with help from an AI assistant (Claude); every member must understand and be able to explain their part.

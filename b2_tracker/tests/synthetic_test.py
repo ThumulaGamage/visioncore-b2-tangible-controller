@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from build_box_model import add_sample, build_model, marker_poses, refine_model           # noqa: E402
+from build_box_model import add_sample, build_model, check_model, marker_poses, orient_model, refine_model  # noqa: E402
 from common import load_config, make_detector, detect, marker_object_points  # noqa: E402
 from track_box import BoxTracker                                              # noqa: E402
 
@@ -149,7 +149,14 @@ def test_model_building():
     err = corner_dist_err(model)
     print(f"[model builder] markers found {sorted(model)} ({info}); corner-distance error "
           f"mean {err.mean():.2f} mm, max {err.max():.2f} mm")
-    return model, err.max()
+    good = check_model(model, obs, K, DIST, cfg)
+    moved = {m: c + (np.array([0, 0, -0.2]) if m == 1 else 0) for m, c in model.items()}
+    tilt = cv2.Rodrigues(np.radians([0, 20.0, 0]))[0]
+    tilted = {m: (c - c.mean(0)) @ tilt.T + c.mean(0) if m == 1 else c for m, c in model.items()}
+    caught = [any(p.startswith("marker 1") for p in check_model(bad, obs, K, DIST, cfg)) for bad in (moved, tilted)]
+    check_ok = not good and all(caught)
+    print(f"[model check] problems in good model: {good}; moved marker caught: {caught[0]}, tilted marker caught: {caught[1]}")
+    return model, err.max(), check_ok
 
 
 def test_jitter():
@@ -190,11 +197,64 @@ def test_occlusion():
     return ok_count
 
 
+def test_orientation():
+    """The box axes must come out the same however the learned model happened to be turned."""
+    # a long box like the real one: 0 and 1 on the ends, 2-5 on the sides near marker 0
+    def face(z, up, centre):
+        z, up = np.array(z, float), np.array(up, float)
+        return (np.c_[np.cross(up, z), up, z] @ marker_object_points(0.045).T).T + centre
+    box = {0: face((0, -1, 0), (0, 0, 1), (0, -0.15, 0)), 1: face((0, 1, 0), (0, 0, 1), (0, 0.15, 0)),
+           2: face((1, 0, 0), (0, -1, 0), (0.05, -0.1, 0)), 4: face((-1, 0, 0), (0, -1, 0), (-0.05, -0.1, 0)),
+           3: face((0, 0, -1), (0, -1, 0), (0.01, -0.1, -0.033)), 5: face((0, 0, 1), (0, -1, 0), (0, -0.1, 0.033))}
+    worst = 0
+    for drop, length in ((None, None), (1, 300)):          # with marker 1, and without it but length known
+        for _ in range(50):
+            R, t = random_rotation(), rng.uniform(-0.2, 0.2, 3)
+            turned = {m: (R @ c.T).T + t for m, c in box.items() if m != drop}
+            fixed, _ = orient_model(turned, length)
+            worst = max(worst, max(np.abs(fixed[m] - box[m]).max() for m in fixed) * 1000)
+    print(f"[orientation] largest difference from the expected box frame: {worst:.4f} mm")
+    return worst
+
+
+def test_single_marker_turn():
+    """Turn the box slowly with ONE marker visible: the pose must not flip to the mirror-like second answer."""
+    wrong = frames = 0
+    for trial in range(40):
+        tr = BoxTracker(cfg, K, DIST, IDEAL)
+        side = np.radians(rng.uniform(-10, 10))
+        for k, a in enumerate(np.radians(np.arange(-40, 41, 4))):
+            R = cv2.Rodrigues(np.array([np.pi + side, 0, 0]))[0] @ cv2.Rodrigues(np.array([0, a, 0]))[0]
+            t = np.array([0.03, 0.0, 0.7])
+            px = cv2.projectPoints(IDEAL[0], cv2.Rodrigues(R)[0], t, K, DIST)[0].reshape(-1, 2)
+            ok, rvec, *_ = tr.estimate({0: px + rng.normal(0, 0.5, (4, 2))})
+            frames += 1
+            wrong += not ok or rot_err_deg(cv2.Rodrigues(rvec)[0], R) > 20
+    print(f"[one marker turning] wrong direction in {100 * wrong / frames:.1f}% of {frames} frames")
+    return 100 * wrong / frames
+
+
+def test_recovery():
+    """Jump between unrelated poses WITHOUT resetting: an old pose must not cost good markers."""
+    tr = BoxTracker(cfg, K, DIST, IDEAL)
+    good = dropped = 0
+    for _ in range(100):
+        R, t = random_pose()
+        ok, rvec, tvec, _, rejected, _ = tr.estimate(detect(detector, render(R, t), set(IDEAL)))
+        good += bool(ok and np.linalg.norm(tvec.ravel() - t) < 0.02)
+        dropped += len(rejected)
+    print(f"[recovery] sudden jumps: {good}/100 poses correct, {dropped} good markers rejected")
+    return good
+
+
 if __name__ == "__main__":
     f1, p1, r1 = test_tracking(IDEAL, "ideal model")
-    model, merr = test_model_building()
+    model, merr, check_ok = test_model_building()
     f2, p2, r2 = test_tracking(model, "learned model")
     res = test_jitter()
     occ = test_occlusion()
-    ok = f1 <= 3 and p1 < 3 and r1 < 1 and merr < 3 and f2 <= 3 and p2 < 4 and r2 < 1.5 and res[False][0] <= res[True][0] and occ >= 30
+    rec = test_recovery()
+    ori = test_orientation()
+    one = test_single_marker_turn()
+    ok = f1 <= 3 and p1 < 3 and r1 < 1 and merr < 3 and f2 <= 3 and p2 < 4 and r2 < 1.5 and res[False][0] <= res[True][0] and occ >= 30 and check_ok and rec >= 95 and ori < 0.01 and one < 5
     print("\nRESULT:", "PASS" if ok else "CHECK")

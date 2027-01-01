@@ -54,6 +54,12 @@ public class AlignmentCalibrator : MonoBehaviour
     [Tooltip("True while pairs are being collected. Starts on if there is no saved alignment.")]
     public bool calibrating;
 
+    /// <summary>Pairs recorded since calibration started.</summary>
+    public int PairCount => boxPoints.Count;
+
+    /// <summary>RMS error of the alignment in use, in millimetres. 0 = none yet.</summary>
+    public float RmsErrorMm { get; private set; }
+
     [Serializable]
     class SavedAlignment
     {
@@ -65,10 +71,15 @@ public class AlignmentCalibrator : MonoBehaviour
 
     readonly List<Vector3> boxPoints = new List<Vector3>();          // a_i, WebcamFrame-local
     readonly List<Vector3> controllerPoints = new List<Vector3>();   // b_i, world
+    readonly Queue<(float time, Vector3 box, Vector3 controller)> recent = new Queue<(float, Vector3, Vector3)>();  // last StillTime seconds
+    Quaternion firstBoxRotation;                      // box rotation at pair 1, WebcamFrame-local
+    readonly List<float> pairErrors = new List<float>();   // mm, for the alignment in use; empty before the first one
     InputAction trigger;
     bool triggerWasHeld;
-    Vector3 startPosition;
-    Quaternion startRotation;
+    Vector3 scenePosition, startPosition;             // WebcamFrame as placed in the scene, and where R puts it
+    Quaternion sceneRotation, startRotation;
+    Vector3 holdPoint;                                // where the box is shown while there is no alignment
+    bool hasHoldPoint, bringBox;
 
     static string FilePath => Path.Combine(Application.persistentDataPath, "b2_alignment.json");
 
@@ -89,14 +100,17 @@ public class AlignmentCalibrator : MonoBehaviour
             enabled = false;
             return;
         }
-        startPosition = webcamFrame.position;
-        startRotation = webcamFrame.rotation;
+        startPosition = scenePosition = webcamFrame.position;
+        startRotation = sceneRotation = webcamFrame.rotation;
         if (!Load()) StartCalibration();
     }
 
     // LateUpdate, so the box and the controller have both been moved for this frame already.
     void LateUpdate()
     {
+        BringBox();
+        RememberMovement();
+
         // Compare with the last frame instead of using WasPressedThisFrame(): XR devices are also updated
         // just before rendering, and presses that arrive there are missed by WasPressedThisFrame().
         bool triggerHeld = trigger.IsPressed();
@@ -115,12 +129,35 @@ public class AlignmentCalibrator : MonoBehaviour
         if (record) RecordPair();
     }
 
+    /// <summary>While there is no alignment yet, shows the box within the player's reach: its present position
+    /// is put at the point "hold". An alignment that was measured or loaded is not changed.</summary>
+    public void MoveStart(Vector3 position, Quaternion rotation, Vector3 hold)
+    {
+        if (!enabled) return;
+        holdPoint = hold;
+        hasHoldPoint = bringBox = true;
+        startPosition = position + rotation * scenePosition;
+        startRotation = rotation * sceneRotation;
+        if (calibrating && RmsErrorMm == 0f) webcamFrame.SetPositionAndRotation(startPosition, startRotation);
+    }
+
+    // Waits until the camera sees the box, because its position is needed.
+    void BringBox()
+    {
+        if (!bringBox || !calibrating || RmsErrorMm != 0f || !poseReceiver.IsTracking) return;
+        bringBox = false;
+        webcamFrame.position += holdPoint - poseReceiver.target.position;
+    }
+
     void StartCalibration()
     {
+        bringBox = hasHoldPoint;
         boxPoints.Clear();
         controllerPoints.Clear();
+        pairErrors.Clear();
         webcamFrame.SetPositionAndRotation(startPosition, startRotation);
         calibrating = true;
+        RmsErrorMm = 0f;
         Debug.Log("Alignment: calibrating. Hold the right controller to the box and pull the trigger (or C) at 6-10 places. " +
                   "Enter = finish, R = start again. A saved alignment is kept until a new one replaces it.");
     }
@@ -146,7 +183,99 @@ public class AlignmentCalibrator : MonoBehaviour
         boxPoints.Add(poseReceiver.target.localPosition);
         controllerPoints.Add(rightController.position);
         Debug.Log($"Alignment: recorded pair {boxPoints.Count}.");
+        if (boxPoints.Count == 1) firstBoxRotation = poseReceiver.target.localRotation;
         if (boxPoints.Count >= MinPairs) SolveAndApply();
+    }
+
+    // ---- Advice for the person who aligns. It is only shown: it never blocks, changes or removes a pair.
+    /// <summary>Number of pairs to aim for, and the RMS error (mm) that counts as good.</summary>
+    public const int GoodPairs = 8;
+    public const float GoodErrorMm = 15f, UsableErrorMm = 20f;
+    const float StillTime = 0.5f, StillMm = 12f, NewPlaceMm = 120f, SameTurnDegrees = 15f, NearMetres = 0.45f, FarMetres = 1.05f;
+    const float StartFarMetres = 0.7f, SideStep = 0.20f, UpStep = 0.15f, DepthStep = 0.25f;
+
+    /// <summary>Error in mm of the newest pair. False until there is an alignment (at least 4 pairs).</summary>
+    public bool NewestError(out float mm)
+    {
+        bool known = pairErrors.Count > 0 && pairErrors.Count == boxPoints.Count;
+        mm = known ? pairErrors[pairErrors.Count - 1] : 0f;
+        return known;
+    }
+
+    /// <summary>The pair with the largest error, counted from 1. False until there is an alignment.</summary>
+    public bool WorstPair(out int number, out float mm)
+    {
+        number = 0;
+        mm = 0f;
+        for (int i = 0; i < pairErrors.Count; i++)
+            if (pairErrors[i] > mm) { mm = pairErrors[i]; number = i + 1; }
+        return number > 0;
+    }
+
+    // The 8 places are the corners of a block: a square near the camera, then the same square farther away.
+    // Each place is a move from the pair before it, measured along the camera's own axes (x sideways, y up, z away).
+    // Which way "right" is on the camera's x axis depends on where the person stands, so pair 2 decides it.
+    // Returns the metres still to go, 0 or less = arrived.
+    float ToNextPlace(Vector3 box, out string move)
+    {
+        int n = boxPoints.Count;
+        move = "";
+        if (n == 0) { move = "left, up, near the camera"; return box.z - StartFarMetres; }
+        if (n >= GoodPairs) return 0f;
+        Vector3 d = box - boxPoints[n - 1];
+        float side = n >= 2 ? Mathf.Sign(boxPoints[1].x - boxPoints[0].x) : Mathf.Sign(d.x);
+        switch (n)
+        {
+            case 1: case 5: move = "right"; return SideStep - side * d.x;
+            case 3: case 7: move = "left"; return SideStep + side * d.x;
+            case 2: move = "down"; return UpStep + d.y;
+            case 6: move = "up"; return UpStep - d.y;
+            default: move = "away from the camera"; return DepthStep - d.z;
+        }
+    }
+
+    /// <summary>What to do before the next trigger pull. True = a good moment to pull it.</summary>
+    public bool ReadyToRecord(out string advice)
+    {
+        if (!poseReceiver.IsTracking) { advice = "Show the markers to the camera"; return false; }
+        Vector3 box = poseReceiver.target.localPosition;
+        if (box.z < NearMetres) { advice = "Too near the camera: move back"; return false; }
+        if (box.z > FarMetres) { advice = "Too far from the camera: come closer"; return false; }
+        // The controller is not at the box centre, so turning the box moves it around the centre and adds error.
+        if (boxPoints.Count > 0 && Quaternion.Angle(firstBoxRotation, poseReceiver.target.localRotation) > SameTurnDegrees)
+        {
+            advice = "Turn the box back as it was at point 1";
+            return false;
+        }
+        string point = $"Point {boxPoints.Count + 1}: ";
+        float toGo = ToNextPlace(box, out string move);
+        if (toGo > 0f)
+        {
+            advice = boxPoints.Count == 0 ? point + move : $"{point}move {move}, {Mathf.CeilToInt(toGo * 100f)} cm more";
+            return false;
+        }
+        foreach (Vector3 p in boxPoints)
+            if (Vector3.Distance(p, box) * 1000f < NewPlaceMm) { advice = point + "move to a new place"; return false; }
+        if (!IsStill()) { advice = point + (boxPoints.Count == 0 ? move + ", hold still" : "hold still"); return false; }
+        advice = point + "READY, pull the trigger";
+        return true;
+    }
+
+    void RememberMovement()
+    {
+        if (!calibrating || !poseReceiver.IsTracking) { recent.Clear(); return; }
+        recent.Enqueue((Time.unscaledTime, poseReceiver.target.localPosition, rightController.position));
+        while (Time.unscaledTime - recent.Peek().time > StillTime) recent.Dequeue();
+    }
+
+    bool IsStill()
+    {
+        if (recent.Count < 2 || Time.unscaledTime - recent.Peek().time < 0.8f * StillTime) return false;
+        var first = recent.Peek();
+        var box = new Bounds(first.box, Vector3.zero);
+        var controller = new Bounds(first.controller, Vector3.zero);
+        foreach (var r in recent) { box.Encapsulate(r.box); controller.Encapsulate(r.controller); }
+        return box.size.magnitude * 1000f < StillMm && controller.size.magnitude * 1000f < StillMm;
     }
 
     void SolveAndApply()
@@ -162,13 +291,16 @@ public class AlignmentCalibrator : MonoBehaviour
         // Error of each pair: distance from the aligned box position to the controller position.
         var report = new StringBuilder();
         double sumSquares = 0;
+        pairErrors.Clear();
         for (int i = 0; i < boxPoints.Count; i++)
         {
             float errorMm = Vector3.Distance(rotation * boxPoints[i] + translation, controllerPoints[i]) * 1000f;
             sumSquares += errorMm * errorMm;
+            pairErrors.Add(errorMm);
             report.Append($"\n  pair {i + 1}: {errorMm:F2} mm");
         }
         float rmsMm = (float)Math.Sqrt(sumSquares / boxPoints.Count);
+        RmsErrorMm = rmsMm;
         Debug.Log($"Alignment: RMS error {rmsMm:F2} mm over {boxPoints.Count} pairs{report}");
         Save(translation, rotation, rmsMm);
     }
@@ -305,6 +437,7 @@ public class AlignmentCalibrator : MonoBehaviour
             if (data == null || data.pairCount < MinPairs) throw new ArgumentException("no alignment in the file");
             webcamFrame.SetPositionAndRotation(data.position, data.rotation.normalized);
             calibrating = false;
+            RmsErrorMm = data.rmsErrorMm;
             Debug.Log($"Alignment: loaded {FilePath} (RMS {data.rmsErrorMm:F2} mm, {data.pairCount} pairs). Press R to calibrate again.");
             return true;
         }

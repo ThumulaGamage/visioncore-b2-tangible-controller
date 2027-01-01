@@ -10,7 +10,7 @@ The user feels the real object's weight while seeing the virtual one.
 ```
 Real box -> Webcam -> Python / OpenCV                                   -> UDP -> Unity / OpenXR -> Oculus Rift
                       detect markers -> one solvePnP on all markers
-                      -> reject outliers -> One Euro filter -> hold pose when hidden
+                      -> reject outliers -> motion filter + velocity -> hold pose when hidden
 ```
 
 **It works when** a user can pick up the box, rotate it and set it down, and the virtual object stays attached
@@ -19,7 +19,7 @@ with no visible drift.
 ## Repository layout
 | Folder | Contents |
 |---|---|
-| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`) |
+| `Assets/` | Unity project: scene `Scenes/B2_Main`, scripts in `Scripts/` (`PoseReceiver.cs`, `HeldObjects.cs`, `AlignmentCalibrator.cs`, `KingdomScene.cs`, `GripHand.cs`, `PlayerBody.cs`, `SkinnedPieces.cs`, `KingdomUI.cs`), hand models in `Resources/Hands/` |
 | `Packages/`, `ProjectSettings/` | Unity package list and project settings (OpenXR, Oculus Touch profile) |
 | `b2_tracker/` | Python tracker: calibration, box model, tracking, printable markers, self-tests (see its README) |
 
@@ -54,14 +54,15 @@ with no visible drift.
 | Stage | Method |
 |---|---|
 | Camera calibration | Chessboard, `cv2.calibrateCamera`, target RMS error below 0.5 px |
-| Marker detection | ArUco `DICT_4X4_50` with sub-pixel corner refinement |
+| Marker detection | ArUco `DICT_6X6_250` with sub-pixel corner refinement |
 | Box model | Pairwise marker poses (IPPE), then corner triangulation from all views, scaled to the printed marker size |
 | Pose estimation | One `solvePnP` on the corners of all visible markers, previous pose as the starting guess |
 | Outlier rejection | Drop the marker with the highest reprojection error above 4 px, then solve again |
-| Smoothing | One Euro filter on position and quaternion |
+| Smoothing | Alpha-beta filter on position and rotation, with a cut-off that rises with speed (idea from the One Euro filter); Unity predicts from its velocities |
 | Occlusion | Hold the last pose for up to 0.5 s, then report tracking lost |
 | Unity | UDP receiver; converts OpenCV axes (y down) to Unity axes (y up); hides the object when tracking is lost |
-| Camera-to-VR alignment | Planned: Kabsch fit between box positions and Rift controller positions |
+| Camera-to-VR alignment | Least-squares rigid fit (Horn's quaternion method) between box positions and Rift controller positions |
+| Hand | Not tracked: shown closed around the object while the box moves, and removed when the box has been still for 2 s |
 
 ## Results so far
 Synthetic self-test (`python b2_tracker/tests/synthetic_test.py`, rendered 8 cm cube with 6 cm markers):
@@ -78,8 +79,9 @@ Real-camera results and the ten test runs will be added after testing in the lab
 - [x] Unity VR project (OpenXR, Oculus Touch, XR rig, device simulator)
 - [x] Unity receives the pose and moves the virtual sword (tested with the fake tracker)
 - [x] Python tracker written and self-tested
-- [ ] Smooth fade, status panel, object switcher, ghost box
-- [ ] Camera-to-VR alignment tool
+- [x] Sword, torch and clipboard models, object switcher (1/2/3, Tab, controller A), smooth fade, status panel, ghost box (G) - in `HeldObjects.cs`, still to test in the headset
+- [x] Kingdom scene, gripping hand and in-headset notice board (built from code when Play is pressed) - still to test in the headset
+- [x] Camera-to-VR alignment tool (`AlignmentCalibrator.cs`) - still to test in the headset
 - [ ] Real webcam tracking with the printed marker box
 - [ ] Ten test runs, failure analysis, video and report
 
@@ -94,5 +96,6 @@ Real-camera results and the ten test runs will be added after testing in the lab
 ## Credits
 - [OpenCV](https://opencv.org/): ArUco detection, `solvePnP`, `calibrateCamera`
 - [Unity XR Interaction Toolkit](https://docs.unity3d.com/Packages/com.unity.xr.interaction.toolkit@latest) and OpenXR plugin
+- Hand models: Unity XR Hands package sample
 - One Euro filter: G. Casiez, N. Roussel and D. Vogel, "1€ Filter", CHI 2012
 - Code written by Team VisionCore with help from an AI assistant (Claude). Each member can explain their own part.
