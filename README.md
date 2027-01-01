@@ -161,13 +161,13 @@ Details and the pass rule are in [test_results/results.md](test_results/results.
 - If the webcam moves, the alignment must be done again.
 
 ## Status
-- [x] Unity VR project (OpenXR, Oculus Touch, XR rig, device simulator)
-- [x] Python tracker written and self-tested
-- [x] Camera calibrated and box model built
-- [x] Real webcam tracking with the printed marker box
-- [x] Virtual objects, kingdom scene, gripping hand and notice board
-- [x] Camera-to-VR alignment, used with the headset
-- [x] Eleven test runs (8 passed) and failure analysis
+- :white_check_mark: Unity VR project (OpenXR, Oculus Touch, XR rig, device simulator)
+- :white_check_mark: Python tracker written and self-tested
+- :white_check_mark: Camera calibrated and box model built
+- :white_check_mark: Real webcam tracking with the printed marker box
+- :white_check_mark: Virtual objects, kingdom scene, gripping hand and notice board
+- :white_check_mark: Camera-to-VR alignment, used with the headset
+- :white_check_mark: Eleven test runs (8 passed) and failure analysis
 
 ## Team
 | Member | Responsibility |
