@@ -132,15 +132,32 @@ moved on purpose.
 |---|---|
 | Camera calibration | RMS error 0.18 px |
 | Camera-to-VR alignment | 12.29 mm RMS over 8 pairs for runs 1 and 3; 11.11 mm in the latest alignment |
-| Run 1: slow, normal light | **PASS** (tester). Pose measured in 79.8% of frames; the log also covers time before and after the run |
-| Run 3: fast movement | Not judged yet. Pose measured in 61.1% of frames; the tester saw a delay |
-| Run 4: room light lowered | Not judged yet. The tester saw a delay when the light went down |
+
+**Test runs: 8 of 11 passed.** Runs 1 and 3 have their own frame-by-frame logs. The other results are what the tester saw
+in the headset.
+
+| Run | What we tried | What happened | Result |
+|---|---|---|---|
+| 1 | Normal light, slow turning | The sword stayed with the box. Pose measured in 79.8% of frames of the whole log, which also covers time before and after the run | PASS |
+| 2 | Box turned all the way round | Smooth, the sword stayed with the box | PASS |
+| 3 | Fast movement | Visible delay. Pose measured in 61.1% of frames, 5 tracking losses, one 418 mm jump | **FAIL** |
+| 4 | Room light lowered during the run | The sword separated from the box and lagged behind | **FAIL** |
+| 5 | Strong light from one side (phone torch) | No difference noticed | PASS |
+| 6 | One marker covered | No difference noticed | PASS |
+| 7 | All markers covered for 2 seconds | The sword disappeared and was back within one second of uncovering | PASS |
+| 8 | Box far from the camera | The sword lagged or jumped even in view | **FAIL** |
+| 9 | A different person holding the box | No difference noticed | PASS |
+| 10 | Box put back in the same place five times | The sword appeared to return to the same place. Only the virtual hand let go, as designed | PASS |
+| 11 | False markers placed near the box | The sword stayed on the box | PASS |
+
+In the fast run (run 3) the failing stage is marker detection, not the pose calculation: no marker was found in 38.9% of
+frames, against 20.2% in the slow run. We judge motion blur to be the main cause. The full analysis is in the report.
 
 Details and the pass rule are in [test_results/results.md](test_results/results.md).
 
 ### Known limits
-- Fast movement and low light make tracking weaker and add delay.
-- With one camera, tracking stops when the hand covers all visible markers.
+- Fast movement, low light and a large distance from the camera make tracking weaker and add delay.
+- One camera sees at most three faces of the box. Tracking stops when the hand covers all visible markers.
 - If the webcam moves, the alignment must be done again.
 
 ## Status
@@ -150,15 +167,15 @@ Details and the pass rule are in [test_results/results.md](test_results/results.
 - [x] Real webcam tracking with the printed marker box
 - [x] Virtual objects, kingdom scene, gripping hand and notice board
 - [x] Camera-to-VR alignment, used with the headset
-- [ ] Ten test runs (1 of 10 judged so far) and failure analysis
+- [x] Eleven test runs (8 passed) and failure analysis
 
 ## Team
 | Member | Responsibility |
 |---|---|
-| Member 1 (Reg. No.) | Camera calibration, marker box, marker detection, solvePnP |
-| Member 2 (Reg. No.) | Multi-marker pose fusion, outlier rejection |
-| Member 3 (Reg. No.) | Filtering, occlusion handling, test measurements |
-| Member 4 (Reg. No.) | Unity, Oculus Rift, UDP streaming, camera-to-VR alignment |
+| A.P.G.C.L Wijesinghe | Camera calibration, marker printing and marker detection. Carried out the eleven test runs |
+| A.J Kalupahana | Box model building and checking, pose estimation with solvePnP, outlier rejection |
+| H.M.K.V Herath | Motion smoothing, occlusion handling, camera-to-VR alignment, failure analysis |
+| M.G.T.D Gamage | Unity VR application (scene and virtual objects), UDP connection, OpenCV-to-Unity axis conversion |
 
 ## Credits
 - [OpenCV](https://opencv.org/): ArUco detection, `solvePnP`, `calibrateCamera`

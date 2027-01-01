@@ -1,0 +1,12 @@
+run,what_we_tried,what_happened,result,log
+1,"Normal light, slow turning",The sword stayed with the box,PASS,runs/run01_slow.csv
+2,Box turned all the way round,"Turning and moving were smooth, and the sword stayed with the box",PASS,session logs
+3,Fast movement,"Visible delay, and the sword jumped (largest jump 418 mm)",FAIL,runs/run03_fast.csv
+4,Room light lowered during the run,The sword separated from the box and lagged behind when the light went down,FAIL,session logs
+5,Strong light from one side (phone torch),No difference noticed,PASS,session logs
+6,One marker covered,No difference noticed,PASS,session logs
+7,All markers covered for 2 seconds,The sword disappeared and was back within 1 second of uncovering,PASS,session logs
+8,Box far from the camera,"The sword lagged or jumped even in view, and disappeared when the box left the view",FAIL,session logs
+9,A different person holding the box,No difference noticed,PASS,session logs
+10,Box put back in the same place five times,"The sword appeared to return to the same place. Only the virtual hand let go, as designed",PASS,session logs
+11,False markers placed near the box,The sword stayed on the box,PASS,session logs
