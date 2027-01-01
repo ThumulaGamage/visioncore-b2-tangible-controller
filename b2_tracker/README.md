@@ -5,14 +5,14 @@ orientation and sends it to Unity, where a virtual object follows the box inside
 
 ```
 webcam -> detect markers -> one solvePnP on all visible markers (box model) -> reject outliers
-       -> motion filter + velocity -> hold pose during short occlusions -> UDP -> Unity (PoseReceiver.cs)
+       -> motion filter + velocity -> short prediction when hidden -> UDP -> Unity (PoseReceiver.cs)
 ```
 
 ## Install
 ```
 pip install -r requirements.txt
 ```
-Tested with Python 3.11+, OpenCV 4.8+/5.0, NumPy, Pillow. (Write the exact versions you use here for the report.)
+Needs Python 3.11 or newer. Self-test last run with Python 3.15.2, OpenCV 5.1.0, NumPy 2.5.5 and Pillow 13.0.0.
 
 ## Run, in this order
 | Step | Command | What it does |
@@ -20,7 +20,7 @@ Tested with Python 3.11+, OpenCV 4.8+/5.0, NumPy, Pillow. (Write the exact versi
 | 1 | `python make_markers.py` | Makes `print/chessboard_A4.pdf` and `print/markers_A4.pdf`. Print both at **100%**. |
 | 2 | – | Measure a chessboard square (calipers) and a marker's black square; put both into `config.json`. Glue one marker on each face of the box, flat. |
 | 3 | `python calibrate.py` | SPACE captures a chessboard view (take 15–25), C calibrates. Saves `calibration.npz`. Aim for RMS < 0.5 px. |
-| 4 | `python build_box_model.py` | Turn the box slowly so every face is seen together with a neighbour. S saves `box_model.json`. |
+| 4 | `python build_box_model.py` | Turn the box slowly so every face is seen together with a neighbour. S saves `box_model.json`. A model that fails the checks goes to `box_model_rejected.json` instead. |
 | 5 | `python track_box.py` | Tracks the box and sends the pose to Unity on UDP port 5065. Q quits. |
 
 Optional in `config.json`: `box_length_mm`, the box length. Set it if there is no marker opposite marker 0, so the
@@ -28,7 +28,7 @@ box centre is still correct. Marker 0 must be on an end and marker 3 on a side.
 
 Comparison and testing options for `track_box.py`:
 `--log run01.csv` (save every frame), `--single` (best single marker only), `--no-filter` (no smoothing),
-`--camera video.avi --headless` (process a recorded video).
+`--record video.avi` (save the camera picture), `--camera video.avi --headless` (process a recorded video).
 
 ## Unity side (`unity/`)
 `PoseReceiver.cs` receives the pose and moves the target object. `test_sender.py` sends fake poses to test Unity
@@ -45,8 +45,10 @@ Unity flips the y axis (position y, and quaternion x and z).
 | `common.py` | Shared helpers: camera, detector, marker geometry, rotation maths |
 | `make_markers.py` | Printable chessboard and markers |
 | `calibrate.py` | Camera calibration (live or `--images folder`) |
-| `build_box_model.py` | Learns each marker's position on the box: pairwise poses, then corner triangulation from all views, scaled to the known marker size |
+| `build_box_model.py` | Learns each marker's position on the box: pairwise poses, then bundle adjustment over all views, scaled to the known marker size |
 | `track_box.py` | The tracker |
+| `camera_test.py` | Measures which way of opening the webcam gives the best frame rate |
+| `calibration.npz`, `box_model.json` | Our saved camera calibration and box model |
 | `analyse_runs.py` | Turns the `--log` CSV files into a results table for the report |
 | `tests/synthetic_test.py` | Self-test with a rendered cube of known pose (no camera) |
 | `tests/make_test_media.py` | Makes test chessboard images and a box video |
@@ -55,17 +57,18 @@ Unity flips the y axis (position y, and quaternion x and z).
 ```
 python tests/synthetic_test.py
 ```
-Results on our development run (rendered 8 cm cube, 6 cm markers, 0.45–0.8 m away):
+Results (rendered 8 cm cube, 6 cm markers):
 
 | Check | Result |
 |---|---|
-| Tracking, ideal box model, 150 random poses | 0 failures, median error 1.7 mm and 0.3° |
-| Box model learned from images | max corner-distance error 0.8 mm |
-| Tracking with the learned model | 0 failures, median error 3.5 mm and 0.3° |
-| Jitter, still box, fused vs single marker | 0.09 mm vs 0.20 mm |
-| Only one marker visible | 32 of 40 poses within 1 cm |
+| Tracking, perfect box model, 150 random poses | 0 failures, median error 1.71 mm and 0.25° |
+| Box model learned from images | max corner-distance error 0.57 mm |
+| Tracking with the learned model | 0 failures, median error 3.35 mm and 0.25° |
+| Jitter, still box, fused vs single marker | 0.11 mm vs 0.20 mm |
+| Only one marker visible | 37 of 40 poses within 1 cm |
 
-These are synthetic results; real camera results must come from your own ten test runs.
+The overall result is `CHECK`, not `PASS`: the box-model check misses a marker that was moved on purpose.
+These are synthetic results. Real-box results are in [test_results/results.md](../test_results/results.md).
 
 ## Parameters and why
 | Parameter | Value | Reason |
@@ -79,4 +82,3 @@ These are synthetic results; real camera results must come from your own ten tes
 
 ## Credits
 Uses OpenCV (ArUco, solvePnP, calibrateCamera). The speed-dependent cut-off of the filter follows the One Euro filter: Casiez, Roussel and Vogel, CHI 2012.
-Code written by Team VisionCore with help from an AI assistant (Claude); every member must understand and be able to explain their part.

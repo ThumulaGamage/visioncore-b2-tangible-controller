@@ -55,3 +55,7 @@ Thumbs.db
 
 # Recordings from track_box.py --record (large, and people are visible in them)
 *.avi
+
+# Unity crash recovery scenes
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta
